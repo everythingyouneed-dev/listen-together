@@ -92,9 +92,8 @@
     if (view.player.notFound) return t('st_notFound');
     switch (view.player.status) {
       case 'no-player':
+      case 'needs-login': // Web API without a login: a Spotify tab needs no setup at all
         return t(`st_noPlayer_${view.player.platform}`);
-      case 'needs-login':
-        return t('st_needsLogin');
       case 'busy':
         return t('st_busy');
       case 'error':
@@ -136,10 +135,8 @@
     <span class="grow">{playerHint}</span>
     {#if view.player.status === 'no-player' && view.player.platform === 'ytmusic'}
       <button class="ghost" onclick={() => toBg({ type: 'openYtMusic', videoId: p?.track?.ids.ytmusic })}>{t('openYt')}</button>
-    {:else if view.player.status === 'no-player' && view.player.platform === 'spotify'}
+    {:else if view.player.platform === 'spotify' && (view.player.status === 'no-player' || view.player.status === 'needs-login')}
       <button class="ghost" onclick={() => toBg({ type: 'openSpotify', trackId: p?.track?.ids.spotify })}>{t('openSp')}</button>
-    {:else if view.player.status === 'needs-login'}
-      <button class="ghost" onclick={onSettings}>{t('settings')}</button>
     {/if}
   </div>
 {/if}

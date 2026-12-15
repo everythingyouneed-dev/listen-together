@@ -3,7 +3,7 @@ import { createEngineHost, type BgCall } from '@/lib/engine-host';
 import type { EngineView } from '@lt/core';
 import type { AnyMessage, BgRequest, EngineRequest, EngineSettings } from '@/lib/messages';
 import { listen, send } from '@/lib/rpc';
-import { loadSettings, SETTINGS_KEY } from '@/lib/settings';
+import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
 import { SPOTIFY_SETUP_KEY, SPOTIFY_TOKEN_KEY, spotifyConnected, spotifyInfo, spotifyLogin, spotifyLogout, spotifyToken } from '@/lib/spotify-auth';
 
 export default defineBackground(() => {
@@ -58,6 +58,9 @@ export default defineBackground(() => {
         return true;
       case 'getEngineSettings':
         return engineSettings();
+      case 'setPlatform':
+        await saveSettings({ platform: msg.platform });
+        return true;
       case 'engine':
         return engineCall(msg.msg);
       case 'join':

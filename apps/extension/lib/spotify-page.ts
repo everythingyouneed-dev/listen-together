@@ -301,6 +301,11 @@ export function runSpotifyBridge(): void {
     return /paus/i.test(playButton()?.getAttribute('aria-label') ?? '');
   }
 
+  /** The song the player is on, since when, and what the player bar showed at that moment. */
+  let seen = { id: '', at: 0, title: '' };
+  /** The player bar may lag behind a song change this long before we stop waiting for it. */
+  const BAR_WAIT_MS = 3000;
+
   function report(): YtReport | null {
     if (!playButton()) return null; // player bar not there (yet)
     const dur = durationMs();
@@ -309,15 +314,24 @@ export function runSpotifyBridge(): void {
     if (!id) return { trackId: null, positionMs: 0, playing, at: Date.now(), ad: playing && isAd() };
     const w = widget();
     const d = trackDetails(id);
+    const title = nowTitle();
+    if (id !== seen.id) seen = { id, at: Date.now(), title };
+    // The realtime connection announces a new song before the player bar shows
+    // it: until then the bar's title, artists, cover and length are still the
+    // previous song's. Only describe the song once they're its own (or we have
+    // its details from the API); the engine waits for that.
+    const barFresh = idSource === 'dom' || title !== seen.title || Date.now() - seen.at > BAR_WAIT_MS;
+    const base = { trackId: id, positionMs: positionMs(dur), playing, at: Date.now(), ad: false };
+    if (!d && (!barFresh || !dur || !title)) return base;
     const artistLinks = [...w.querySelectorAll('[data-testid="context-item-info-subtitles"] a, [data-testid="context-item-info-artist"]')]
       .map((a) => a.textContent?.trim() ?? '')
       .filter(Boolean);
     const artists = d?.artists.map((a) => a.name) ?? (artistLinks.length ? [...new Set(artistLinks)] : [navigator.mediaSession?.metadata?.artist ?? '']);
     return {
-      trackId: id,
+      ...base,
       track: {
         key: `spotify:${id}`,
-        title: d?.name ?? nowTitle(),
+        title: d?.name ?? title,
         artists,
         album: d?.album?.name ?? (navigator.mediaSession?.metadata?.album || undefined),
         durationMs: d?.duration_ms ?? dur,
@@ -325,10 +339,6 @@ export function runSpotifyBridge(): void {
         artwork: d?.album?.images?.at(-2)?.url ?? q<HTMLImageElement>('img', w)?.src ?? navigator.mediaSession?.metadata?.artwork?.at(-1)?.src,
         ids: { spotify: id },
       },
-      positionMs: positionMs(dur),
-      playing,
-      at: Date.now(),
-      ad: false,
     };
   }
 

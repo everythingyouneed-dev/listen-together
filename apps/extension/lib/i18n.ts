@@ -1,7 +1,7 @@
 const en = {
   tagline: 'Jam together on Spotify & YouTube Music',
   yourName: 'Your name',
-  listenOn: 'I listen on',
+  autoPlatform: 'Plays on YouTube Music or Spotify: wherever you open the jam or play music. Nothing to choose.',
   startJam: 'Start a jam',
   joinJam: 'Join',
   joinPlaceholder: 'Paste a jam link',
@@ -128,7 +128,7 @@ type Dict = typeof en;
 const nl: Dict = {
   tagline: 'Samen jammen op Spotify & YouTube Music',
   yourName: 'Je naam',
-  listenOn: 'Ik luister via',
+  autoPlatform: 'Speelt af op YouTube Music of Spotify: waar je de jam opent of muziek afspeelt. Niets te kiezen.',
   startJam: 'Start een jam',
   joinJam: 'Join',
   joinPlaceholder: 'Plak een jam-link',

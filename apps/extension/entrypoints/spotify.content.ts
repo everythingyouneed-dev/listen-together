@@ -4,6 +4,7 @@
  * UI in the page.
  */
 import type { YtReport } from '@/lib/messages';
+import { injectPageScript } from '@/lib/inject';
 import { send } from '@/lib/rpc';
 import { connectBridge, mountPanel } from '@/lib/page-ui';
 import '@/lib/ui/style.css';
@@ -15,7 +16,7 @@ export default defineContentScript({
   runAt: 'document_start',
   cssInjectionMode: 'ui',
   async main(ctx) {
-    if (import.meta.env.FIREFOX) await injectScript('/spotify-bridge.js', { keepInDom: true });
+    if (import.meta.env.FIREFOX) await injectPageScript('/spotify-bridge.js');
     connectBridge('sp', (d) => {
       if (d.type === 'report' && d.report) void send({ to: 'engine', type: 'spReport', report: d.report as YtReport });
     });

@@ -7,7 +7,13 @@
   // Inline, so it also shows inside music.youtube.com (a relative <img> URL would point at YouTube).
   import logo from '@/assets/icon.svg?raw';
 
-  let { settings = $bindable(), view, onSettings }: { settings: Settings; view: EngineView | null; onSettings: () => void } = $props();
+  /** site: shown inside that service's tab, so that is where the user listens. */
+  let {
+    settings = $bindable(),
+    view,
+    site = null,
+    onSettings,
+  }: { settings: Settings; view: EngineView | null; site?: Platform | null; onSettings: () => void } = $props();
 
   let link = $state('');
   let error = $state('');
@@ -20,7 +26,7 @@
 
   async function start() {
     busy = true;
-    await toEngine({ type: 'host' });
+    await toEngine({ type: 'host', ...(site ? { platform: site } : {}) });
     busy = false;
   }
 
@@ -32,11 +38,9 @@
     }
     error = '';
     busy = true;
-    await toEngine({ type: 'join', secret });
+    await toEngine({ type: 'join', secret, ...(site ? { platform: site } : {}) });
     busy = false;
   }
-
-  const platforms: Platform[] = ['ytmusic', 'spotify'];
 </script>
 
 <div class="row" style="padding:12px 12px 0">
@@ -60,17 +64,7 @@
     <span class="small muted">{t('yourName')}</span>
     <input value={settings.name} maxlength="40" onchange={(e) => update({ name: e.currentTarget.value.trim() || settings.name })} />
   </label>
-  <div class="col" style="gap:4px">
-    <span class="small muted">{t('listenOn')}</span>
-    <div class="seg">
-      {#each platforms as p}
-        <button class:on={settings.platform === p} onclick={() => update({ platform: p })}>{t(p)}</button>
-      {/each}
-    </div>
-  </div>
-  {#if settings.platform === 'spotify'}
-    <div class="small muted">{t('spHomeHint')}</div>
-  {/if}
+  <div class="small muted">{t('autoPlatform')}</div>
 </div>
 
 <div class="card col">

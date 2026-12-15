@@ -80,7 +80,7 @@
           <button class="primary" onclick={playHere}>{t('playHere')}</button>
         </div>
       {/if}
-      <App embedded {view} />
+      <App embedded {view} site={platform} />
     </div>
   {/if}
   <button class="lt-pill" class:mini={!active} onclick={toggle}>

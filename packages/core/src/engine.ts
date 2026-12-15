@@ -80,6 +80,10 @@ const SEEK_TOLERANCE_MS = 1500;
 const USER_SEEK_THRESHOLD_MS = 4000;
 const NEAR_END_MS = 6000;
 const AUTOPLAY_WAIT_MS = 5000;
+/** How long a song the user picked may take to report its metadata before we snap back. */
+const SWITCH_WAIT_MS = 6000;
+/** After taking over another player, how long what it plays is not taken as the user's choice. */
+const FOLLOW_MS = 8000;
 const RECONNECT_GIVE_UP_MS = 120_000;
 /** A song the platform's designated resolver hasn't matched after this long: others step in. */
 const RESOLVE_FALLBACK_MS = 5000;
@@ -89,6 +93,33 @@ const RESOLVE_SETTLE_MS = 10_000;
 const READONLY_SEEK_TOLERANCE_MS = 2500;
 /** What a read-only host cannot do: these would need to control their player. */
 const PLAYER_ACTIONS = new Set<Action['type']>(['play', 'pause', 'seek', 'next', 'prev', 'playNow', 'queueAdd', 'queueRemove', 'queueMove', 'setPermissions']);
+
+/**
+ * The host's player describes the jam's song differently: returns the
+ * corrected song, or null when nothing needs fixing. A song that came from
+ * this player (same key) takes its title and artists; any song gets a
+ * missing or clearly wrong length.
+ */
+export function repairTrack(jam: Track, player: Track): Track | null {
+  const own = jam.key === player.key;
+  const norm = (s: string) => s.trim().toLowerCase();
+  const titleOff = own && !!player.title && norm(jam.title) !== norm(player.title);
+  const lengthOff = player.durationMs > 0 && (own ? Math.abs(jam.durationMs - player.durationMs) > 2000 : !jam.durationMs);
+  if (!titleOff && !lengthOff) return null;
+  const t = structuredClone(jam);
+  if (titleOff) {
+    t.title = player.title;
+    t.artists = player.artists.length ? [...player.artists] : t.artists;
+    t.album = player.album ?? t.album;
+    t.artwork = player.artwork ?? t.artwork;
+    t.isrc = player.isrc;
+    // Matches on other services were made for the wrong song: look them up again.
+    t.ids = { ...player.ids };
+    delete t.notFound;
+  }
+  if (lengthOff) t.durationMs = player.durationMs;
+  return t;
+}
 
 export class JamEngine {
   private phase: Phase = 'idle';
@@ -102,6 +133,12 @@ export class JamEngine {
   private clock = new ClockSync();
   private report: PlayerReport | null = null;
   private lastCmdAt = 0;
+  /** The user picked this song in their player; we wait for its metadata before telling the jam. */
+  private switching: { id: string; at: number } | null = null;
+  /** We just took over another player: until then it follows the jam, whatever it was playing is not a pick. */
+  private followUntil = 0;
+  /** The song we last asked the host to play (guest), so we ask once. */
+  private proposed: { id: string; at: number } | null = null;
   /** Lookups in flight (track key|platform). One at a time. */
   private resolving = new Set<string>();
   /** Per track key|platform: when we may try again after failures. */
@@ -185,8 +222,9 @@ export class JamEngine {
     else this.hostLink?.send({ t: 'action', action });
   }
 
-  /** The profile (name/platform) changed: tell the host. */
-  profileChanged(): void {
+  /** The profile (name/platform) changed: tell the host. playerSwitched: we now drive another player. */
+  profileChanged(playerSwitched = false): void {
+    if (playerSwitched) this.followUntil = Date.now() + FOLLOW_MS;
     const p = this.opts.profile();
     if (this.role === 'guest') this.hostLink?.send({ t: 'profile', ...p });
     else if (this.role === 'host' && this.state) {
@@ -217,6 +255,8 @@ export class JamEngine {
   playerChanged(): void {
     this.report = null;
     this.lastCmdAt = 0;
+    this.followUntil = Date.now() + FOLLOW_MS;
+    this.switching = null;
     void this.syncPlayer();
   }
 
@@ -236,28 +276,59 @@ export class JamEngine {
     const myTrackId = p.track?.ids[a.platform] ?? null;
     const hostNow = this.hostNow();
     const expected = positionAt(p, hostNow);
-    const nearEnd = !!p.track && p.track.durationMs - expected < NEAR_END_MS;
+    // A length of 0 means unknown: then we can't tell where the end is.
+    const nearEnd = !!p.track && p.track.durationMs > 0 && p.track.durationMs - expected < NEAR_END_MS;
 
     if (r.trackId && r.trackId !== myTrackId) {
-      if (!r.track) return;
+      // A player we just took over: bring it to the jam's song (syncPlayer), don't adopt its own.
+      if (p.track && Date.now() < this.followUntil) return;
+      // The jam's song has no match here yet: only a *change* of song in the player is a pick.
+      if (p.track && !myTrackId && (!prev || prev.trackId === r.trackId)) return;
       // The player moved on to the jam's next song (native "next" button, or its
       // own queue): that is a skip for everyone.
       const head = this.state.queue[0]?.track;
       if (head && head.ids[a.platform] === r.trackId) {
+        this.switching = null;
         if (this.role === 'host' || (!nearEnd && this.can('skip'))) this.dispatch({ type: 'next' });
         return;
       }
+      if (!r.track) {
+        // The user picked a song but the player doesn't know its title/length
+        // yet: wait for a complete report instead of snapping back.
+        if (this.role === 'host' || (!nearEnd && this.can('skip'))) {
+          if (this.switching?.id !== r.trackId) this.switching = { id: r.trackId, at: Date.now() };
+        }
+        return;
+      }
+      this.switching = null;
+      // A guest's request takes a round trip: don't send it again with every report.
+      if (this.proposed?.id === r.trackId && Date.now() - this.proposed.at < GRACE_MS) return;
       if (this.role === 'host') {
         // Host's own player moved on. At the natural end with a queue we play
         // the queue instead of the player's autoplay.
         if (nearEnd && this.state.queue.length) return;
         this.dispatch({ type: 'playNow', track: r.track, positionMs: r.positionMs, playing: r.playing });
       } else if (!nearEnd && this.can('skip')) {
+        this.proposed = { id: r.trackId, at: Date.now() };
         this.dispatch({ type: 'playNow', track: r.track, positionMs: r.positionMs, playing: r.playing });
       }
       return;
     }
     if (!prev || r.trackId !== myTrackId || !p.track) return;
+
+    // The jam got this song with wrong details (a report sent mid song change
+    // carried the previous song's title, or no length): the host corrects them
+    // from its own player.
+    if (this.role === 'host' && r.track) {
+      const fixed = repairTrack(p.track, r.track);
+      if (fixed) {
+        const s = structuredClone(this.state);
+        s.playback.track = fixed;
+        s.version++;
+        this.setState(s);
+        return;
+      }
+    }
 
     // The player was in step with the jam and now flipped play/pause on its own: the user did that.
     if (r.playing !== p.playing && prev.playing === p.playing && !nearEnd) {
@@ -341,6 +412,9 @@ export class JamEngine {
     this.timers = [];
     this.state = null;
     this.clock.reset();
+    this.switching = null;
+    this.proposed = null;
+    this.followUntil = 0;
     this.resolving.clear();
     this.resolveRetry.clear();
     this.resolvedAt.clear();
@@ -493,6 +567,8 @@ export class JamEngine {
     const s = this.state;
     if (s?.hostReadOnly) return; // the host's own player decides what comes next
     if (!s?.playback.track || !s.playback.playing) return;
+    // Unknown length: the host's player moving on tells us when it ended.
+    if (!(s.playback.track.durationMs > 0)) return;
     const pos = positionAt(s.playback, Date.now());
     if (pos < s.playback.track.durationMs - 300) return;
     if (s.queue.length) {
@@ -663,14 +739,17 @@ export class JamEngine {
     if (wasNotFound !== this.notFound) this.emit();
     if (!id) {
       // resolveAhead() is looking it up; meanwhile keep quiet if it can't be found.
-      if (this.notFound && r?.playing && Date.now() - this.lastCmdAt > GRACE_MS) await this.cmd(() => a.pause());
+      // A player we just took over still plays its own song: hush it until the match is in.
+      const quiet = this.notFound || Date.now() < this.followUntil;
+      if (quiet && r?.playing && Date.now() - this.lastCmdAt > GRACE_MS) await this.cmd(() => a.pause());
       return;
     }
     if (Date.now() - this.lastCmdAt < 1500) return;
 
     const expected = positionAt(p, this.hostNow());
     if (!r || r.trackId !== id) {
-      if (Date.now() - this.lastCmdAt > GRACE_MS) await this.cmd(() => a.load(id, expected, p.playing));
+      const waiting = !!r && this.switching?.id === r.trackId && Date.now() - this.switching.at < SWITCH_WAIT_MS;
+      if (!waiting && Date.now() - this.lastCmdAt > GRACE_MS) await this.cmd(() => a.load(id, expected, p.playing));
       return;
     }
     if (r.playing !== p.playing) {
@@ -679,7 +758,7 @@ export class JamEngine {
     }
     const actual = r.positionMs + (r.playing ? Date.now() - r.at : 0);
     const tolerance = p.playing ? SEEK_TOLERANCE_MS : 3000;
-    if (Math.abs(actual - expected) > tolerance && p.track.durationMs - expected > 2000) {
+    if (Math.abs(actual - expected) > tolerance && (!p.track.durationMs || p.track.durationMs - expected > 2000)) {
       // The host's player is the reference: when it drifts (buffering), move
       // the jam to it instead of yanking the music back and forth.
       if (this.role === 'host') this.applyAsHost(this.myId, { type: 'seek', positionMs: actual });

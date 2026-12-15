@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { browser } from 'wxt/browser';
-  import type { EngineView } from '@lt/core';
+  import type { EngineView, Platform } from '@lt/core';
   import type { Settings, UiMessage } from '@/lib/messages';
   import { toBg, toEngine } from '@/lib/rpc';
   import { loadSettings } from '@/lib/settings';
@@ -11,12 +11,18 @@
   import SettingsView from './SettingsView.svelte';
 
   /** embedded: shown inside a music.youtube.com tab, which passes the view in (runtime broadcasts don't reach content scripts). */
-  let { embedded = false, view: outerView = null }: { embedded?: boolean; view?: EngineView | null } = $props();
+  let {
+    embedded = false,
+    view: outerView = null,
+    site = null,
+  }: { embedded?: boolean; view?: EngineView | null; site?: Platform | null } = $props();
   let ownView = $state<EngineView | null>(null);
   const view = $derived(embedded ? outerView : ownView);
   let settings = $state<Settings | null>(null);
   let showSettings = $state(false);
 
+  /** Shown at the bottom, so users can see which version they run (e.g. after an update). */
+  const version = browser.runtime.getManifest().version;
   const inJam = $derived(!!view && view.phase !== 'idle' && view.phase !== 'ended');
 
   onMount(() => {
@@ -42,7 +48,7 @@
 {:else if inJam && view}
   <Jam {view} {settings} onSettings={() => (showSettings = true)} />
 {:else}
-  <Home bind:settings {view} onSettings={() => (showSettings = true)} />
+  <Home bind:settings {view} {site} onSettings={() => (showSettings = true)} />
 {/if}
 
-<p class="small muted" style="text-align:center;margin:6px 12px 10px">{t('privacy')}</p>
+<p class="small muted" style="text-align:center;margin:6px 12px 10px">{t('privacy')} · v{version}</p>

@@ -4,6 +4,7 @@
  */
 import type { EngineView, Track } from '@lt/core';
 import type { YtCandidate, YtReport } from '@/lib/messages';
+import { injectPageScript } from '@/lib/inject';
 import { send, toEngine } from '@/lib/rpc';
 import { errorText, t } from '@/lib/i18n';
 import { connectBridge, mountPanel, type BridgeMessage } from '@/lib/page-ui';
@@ -15,7 +16,7 @@ export default defineContentScript({
   runAt: 'document_idle',
   cssInjectionMode: 'ui',
   async main(ctx) {
-    if (import.meta.env.FIREFOX) await injectScript('/ytmusic-bridge.js', { keepInDom: true });
+    if (import.meta.env.FIREFOX) await injectPageScript('/ytmusic-bridge.js');
 
     const bridge = connectBridge('yt', (d) => {
       if (d.type === 'report' && d.report) void send({ to: 'engine', type: 'ytReport', report: d.report as YtReport });

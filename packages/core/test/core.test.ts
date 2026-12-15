@@ -16,6 +16,7 @@ import {
   normalize,
   parseLink,
   positionAt,
+  repairTrack,
   type Track,
 } from '../src';
 
@@ -136,5 +137,30 @@ describe('matching', () => {
     ]);
     expect(m?.id).toBe('b');
     expect(bestMatch(ref, [{ id: 'c', title: 'Other', artists: ['X'], durationMs: 100_000 }])).toBeNull();
+  });
+});
+
+describe('repairTrack', () => {
+  const yeah: Track = { key: 'spotify:B', title: 'Yeah!', artists: ['Usher'], durationMs: 250_000, ids: { spotify: 'B', ytmusic: 'wrong' } };
+  const gurls: Track = { key: 'spotify:B', title: 'California Gurls', artists: ['Katy Perry'], durationMs: 234_000, ids: { spotify: 'B' } };
+
+  it('takes title, artists and length from the player for its own song, and drops stale matches', () => {
+    const t = repairTrack(yeah, gurls)!;
+    expect(t.title).toBe('California Gurls');
+    expect(t.artists).toEqual(['Katy Perry']);
+    expect(t.durationMs).toBe(234_000);
+    expect(t.ids).toEqual({ spotify: 'B' });
+  });
+
+  it('leaves matching songs alone', () => {
+    expect(repairTrack(gurls, { ...gurls, durationMs: 235_000 })).toBeNull();
+  });
+
+  it('only fills a missing length on songs from another service', () => {
+    const yt: Track = { key: 'ytmusic:x', title: 'Heart Attack', artists: ['Demi Lovato'], durationMs: 0, ids: { ytmusic: 'x', spotify: 'B' } };
+    const t = repairTrack(yt, gurls)!;
+    expect(t.title).toBe('Heart Attack');
+    expect(t.durationMs).toBe(234_000);
+    expect(repairTrack({ ...yt, durationMs: 200_000 }, gurls)).toBeNull();
   });
 });

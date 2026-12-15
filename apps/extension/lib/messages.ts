@@ -30,8 +30,9 @@ export interface YtCandidate {
 /** Messages handled by the jam engine (offscreen document on Chrome/Edge, background on Firefox). */
 export type EngineRequest =
   | { to: 'engine'; type: 'getView' }
-  | { to: 'engine'; type: 'host' }
-  | { to: 'engine'; type: 'join'; secret: string }
+  /** platform: started from the panel inside that site's tab, so that is where the user listens. */
+  | { to: 'engine'; type: 'host'; platform?: Platform }
+  | { to: 'engine'; type: 'join'; secret: string; platform?: Platform }
   | { to: 'engine'; type: 'leave' }
   | { to: 'engine'; type: 'dispatch'; action: Action }
   | { to: 'engine'; type: 'search'; query: string }
@@ -53,6 +54,8 @@ export type BgRequest =
   | { to: 'bg'; type: 'ensureEngine' }
   | { to: 'bg'; type: 'myTabId' }
   | { to: 'bg'; type: 'getEngineSettings' }
+  /** The engine noticed where the user listens: remember it. */
+  | { to: 'bg'; type: 'setPlatform'; platform: Platform }
   | { to: 'bg'; type: 'join'; secret: string }
   | { to: 'bg'; type: 'engine'; msg: EngineRequest }
   | { to: 'bg'; type: 'toTab'; tabId: number; msg: TabRequest }

@@ -7,11 +7,15 @@
  * Players: YouTube Music always plays in a music.youtube.com tab. Spotify
  * prefers an open.spotify.com tab (driven in the page: no developer app, no
  * Premium needed) and otherwise uses the Web API on any device (Premium).
+ *
+ * The user never has to say which service they use: the host follows where
+ * they start the jam (the panel in that site's tab), where they start playing
+ * music, and which site's tab is open.
  */
-import { JamEngine, type EngineView, type PlayerAdapter } from '@lt/core';
+import { JamEngine, type EngineView, type Platform, type PlayerAdapter } from '@lt/core';
 import { SpotifyAdapter } from './adapters/spotify';
 import { SpotifyWebAdapter, YtMusicAdapter } from './adapters/tab';
-import type { BgRequest, EngineRequest, EngineSettings, HostView, SearchResult } from './messages';
+import type { BgRequest, EngineRequest, EngineSettings, HostView, SearchResult, YtReport } from './messages';
 import { send } from './rpc';
 
 export type BgCall = <T = unknown>(msg: BgRequest) => Promise<T | undefined>;
@@ -44,6 +48,48 @@ export function createEngineHost(bg: BgCall) {
     adapter,
     onChange,
   });
+
+  const tabPlaying = new Map<string, boolean>();
+  const jamActive = () => {
+    const ph = engine.view().phase;
+    return ph !== 'idle' && ph !== 'ended';
+  };
+
+  /** Switches the service the user listens on (and so the player the jam drives). */
+  function setPlatform(p: Platform) {
+    if (!settings || settings.platform === p) return;
+    const old = adapter();
+    settings = { ...settings, platform: p };
+    if (adaptersRunning) syncApiAdapter();
+    if (jamActive()) {
+      // Only one service plays the jam: quiet the one we leave.
+      if (old.status() === 'ready' && !old.readOnly?.()) void old.pause().catch(() => {});
+      engine.profileChanged(true);
+    }
+    void bg({ to: 'bg', type: 'setPlatform', platform: p });
+    emit();
+  }
+
+  /** A tab of the other service starts playing, or ours is gone while that one is open: the user listens there now. */
+  function detectPlatform(p: Platform, report: YtReport, tabId?: number) {
+    if (!settings || tabId == null) return;
+    const k = `${p}:${tabId}`;
+    const was = tabPlaying.get(k);
+    tabPlaying.set(k, report.playing);
+    if (p === settings.platform || report.ad) return;
+    const started = was === false && report.playing;
+    if (!started && adapter().status() !== 'no-player') return;
+    (p === 'spotify' ? spWeb : yt).claim(tabId);
+    setPlatform(p);
+  }
+
+  /** Starting/joining from the popup: if only the other service's tab is open, use that one. */
+  function pickPlatform(explicit?: Platform) {
+    if (explicit) return setPlatform(explicit);
+    if (!settings || adapter().status() !== 'no-player') return;
+    const other: Platform = settings.platform === 'spotify' ? 'ytmusic' : 'spotify';
+    if ((other === 'spotify' ? spWeb : yt).status() !== 'no-player') setPlatform(other);
+  }
 
   const hostView = (): HostView => ({ ...engine.view(), ytTab: yt.playerTab, spTab: spWeb.playerTab });
 
@@ -96,7 +142,7 @@ export function createEngineHost(bg: BgCall) {
     if (adaptersRunning && (prev?.platform !== next.platform || prev?.spotifyConnected !== next.spotifyConnected)) syncApiAdapter();
     // Also called when the Spotify login changes: re-check Premium.
     else if (adaptersRunning && apiUsable()) void spotifyApi.refreshAccount();
-    if (prev && (prev.platform !== next.platform || prev.name !== next.name)) engine.profileChanged();
+    if (prev && (prev.platform !== next.platform || prev.name !== next.name)) engine.profileChanged(prev.platform !== next.platform);
     emit();
   }
 
@@ -115,15 +161,18 @@ export function createEngineHost(bg: BgCall) {
         const a = msg.platform === 'spotify' ? spWeb : yt;
         const old = a.claim(msg.tabId);
         if (old != null) void bg({ to: 'bg', type: 'toTab', tabId: old, msg: { to: 'tab', type: msg.platform === 'spotify' ? 'sp' : 'yt', cmd: 'pause' } });
-        if (adapter() === a) engine.playerChanged();
+        if (settings && settings.platform !== msg.platform) setPlatform(msg.platform);
+        else if (adapter() === a) engine.playerChanged();
         return hostView();
       }
       case 'host':
         openedTab = false;
+        pickPlatform(msg.platform);
         await engine.host();
         return hostView();
       case 'join':
         openedTab = false;
+        pickPlatform(msg.platform);
         await engine.join(msg.secret);
         return hostView();
       case 'leave':
@@ -148,9 +197,11 @@ export function createEngineHost(bg: BgCall) {
         engine.userQueued(msg.track, msg.next);
         return hostView();
       case 'ytReport':
+        detectPlatform('ytmusic', msg.report, msg.tabId);
         if (yt.accept(msg.report, msg.tabId) && adapter() === yt) engine.handleReport(msg.report);
         return null;
       case 'spReport':
+        detectPlatform('spotify', msg.report, msg.tabId);
         if (spWeb.accept(msg.report, msg.tabId) && adapter() === spWeb) engine.handleReport(msg.report);
         return null;
     }

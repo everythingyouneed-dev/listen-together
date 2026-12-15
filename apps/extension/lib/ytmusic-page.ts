@@ -33,6 +33,12 @@ export function runYtMusicBridge(): void {
       .filter(Boolean);
   }
 
+  const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
+  /** The video the player shows, since when, and the media session metadata at that moment. */
+  let seen = { id: '', at: 0, meta: null as MediaMetadata | null | undefined };
+  /** The media session may lag behind a song change this long before we stop waiting for it. */
+  const META_WAIT_MS = 3000;
+
   function report(): YtReport | null {
     const p = player();
     if (!p?.getVideoData) return null;
@@ -40,19 +46,31 @@ export function runYtMusicBridge(): void {
     if (!vd?.video_id) return { trackId: null, positionMs: 0, playing: false, at: Date.now(), ad: false };
     const state = p.getPlayerState(); // 1 playing, 2 paused, 3 buffering, 0 ended, -1 unstarted, 5 cued
     const meta = navigator.mediaSession?.metadata;
+    if (vd.video_id !== seen.id) seen = { id: vd.video_id, at: Date.now(), meta };
     const durationMs = Math.round((p.getDuration() || 0) * 1000);
-    const artists = splitArtists(meta?.artist || vd.author || '');
+    // Right after a song change the media session (and sometimes the duration)
+    // still describe the previous song. Only trust the session once it changed
+    // or agrees with the player, and only send metadata once it is complete:
+    // the engine waits for it instead of spreading the old title or a zero
+    // length (which made the jam think the song had already ended).
+    const metaFresh = !!meta?.title && (meta !== seen.meta || norm(meta.title) === norm(vd.title));
+    const settled = durationMs > 0 && state !== -1 && (metaFresh || Date.now() - seen.at > META_WAIT_MS);
+    const m = metaFresh ? meta : null;
+    const author = (vd.author || '').replace(/\s+-\s+Topic$/, '');
+    const artists = splitArtists(m?.artist || author);
     return {
       trackId: vd.video_id,
-      track: {
-        key: `ytmusic:${vd.video_id}`,
-        title: meta?.title || vd.title,
-        artists: artists.length ? artists : [vd.author],
-        album: meta?.album || undefined,
-        durationMs,
-        artwork: meta?.artwork?.at(-1)?.src,
-        ids: { ytmusic: vd.video_id },
-      },
+      track: settled
+        ? {
+            key: `ytmusic:${vd.video_id}`,
+            title: m?.title || vd.title,
+            artists: artists.length ? artists : [author],
+            album: m?.album || undefined,
+            durationMs,
+            artwork: m?.artwork?.at(-1)?.src,
+            ids: { ytmusic: vd.video_id },
+          }
+        : undefined,
       positionMs: Math.round((p.getCurrentTime() || 0) * 1000),
       playing: state === 1 || state === 3,
       at: Date.now(),
