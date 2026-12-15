@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Listen Together – Privacy policy</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0e0f13;
+        --card: #181a21;
+        --line: #2a2d38;
+        --text: #f2f3f7;
+        --muted: #9aa0b4;
+        --accent: #8b5cf6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: radial-gradient(1200px 600px at 50% -10%, #2a1d4d 0%, var(--bg) 60%);
+        color: var(--text);
+        font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        padding: 40px 20px;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 32px 32px 24px;
+      }
+      h1 { margin: 0 0 4px; font-size: 26px; }
+      h2 { margin: 28px 0 8px; font-size: 18px; }
+      p, li { color: #d4d7e2; }
+      .muted { color: var(--muted); }
+      a { color: #b39dfa; }
+      ul { padding-left: 22px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy policy</h1>
+      <p class="muted">Listen Together browser extension · last updated 15 December 2026</p>
+
+      <p>
+        Listen Together lets you listen to music with friends, in sync, on Spotify and YouTube Music.
+        It has no accounts, no servers of its own, no analytics and no ads. The developer does not
+        receive, store or sell any data about you.
+      </p>
+
+      <h2>What stays on your device</h2>
+      <p>These are kept in your browser's extension storage and never sent to the developer:</p>
+      <ul>
+        <li>the display name you choose and your settings;</li>
+        <li>if you connect a Spotify developer app (optional): its Client ID and the Spotify login token.
+          The token is only sent to Spotify, to control your own Spotify player.</li>
+      </ul>
+
+      <h2>What is shared with the people in your jam</h2>
+      <p>
+        While you are in a jam, the extension sends the other members, directly from browser to browser
+        (WebRTC, encrypted): your display name, which service you listen on, what is playing (song title,
+        artists, cover image link, song IDs, position, play/pause) and the jam's queue. Only people who
+        have the jam link can join.
+      </p>
+
+      <h2>How browsers find each other</h2>
+      <ul>
+        <li>
+          To connect, the extension exchanges short setup messages through public Nostr relays.
+          These messages are end-to-end encrypted with a key that only exists in the jam link
+          (the part after <code>#</code>, which browsers never send to any server). The relays see only
+          encrypted data, a random key made for that session, and your IP address, as any website does.
+        </li>
+        <li>
+          Public STUN servers (Google, Cloudflare) help the browsers reach each other and see your IP address.
+          The other members of your jam can also see your IP address, as with any peer-to-peer connection.
+        </li>
+      </ul>
+
+      <h2>Spotify and YouTube Music</h2>
+      <p>
+        The extension works inside the open.spotify.com and music.youtube.com tabs you already use, with
+        your own login there. It reads what is playing, controls playback, and sends song searches to
+        those services to find the same song. What Spotify and YouTube do with that is covered by
+        their own privacy policies.
+      </p>
+
+      <h2>The join page</h2>
+      <p>
+        Jam links open a page on GitHub Pages (klaasvm.github.io) that only hands the link to the
+        extension. The secret part of the link is never sent to GitHub.
+      </p>
+
+      <h2>Your choices</h2>
+      <p>
+        Leaving a jam stops all sharing. Removing the extension deletes everything it stored.
+        You can disconnect Spotify at any time in the extension's settings.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions: open an issue at
+        <a href="https://github.com/klaasvm/listen-together/issues">github.com/klaasvm/listen-together</a>.
+      </p>
+    </main>
+  </body>
+</html>
