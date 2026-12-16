@@ -11,6 +11,11 @@ https://klaasvm.github.io/listen-together/#k7Qp2xVfL9mWz3RtYb8NcA
 - The host decides who may play/pause, skip, seek, add to the queue, and so on.
 - WebRTC peer-to-peer. Signaling runs over public Nostr relays and is end-to-end encrypted with the key in the link.
 
+## Install
+
+- **Chrome / Edge:** [Chrome Web Store](https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik)
+- **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/listen-together/)
+
 See [PLAN.txt](PLAN.txt) for the roadmap and [docs/protocol.md](docs/protocol.md) for the protocol.
 
 ## Repo layout

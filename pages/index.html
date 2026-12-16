@@ -180,6 +180,21 @@
         $('status').textContent = '';
         $('dot').className = 'hidden';
         $('install-text').textContent = T.install;
+        const stores = $('stores');
+        stores.innerHTML = '';
+        const isFirefox = /firefox/i.test(navigator.userAgent);
+        [
+          ['Chrome / Edge', 'https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik'],
+          ['Firefox', 'https://addons.mozilla.org/firefox/addon/listen-together/'],
+        ].forEach(([label, href], i) => {
+          const el = document.createElement('a');
+          el.href = href;
+          el.target = '_blank';
+          el.rel = 'noopener';
+          el.className = 'btn' + ((i === 1) !== isFirefox ? ' secondary' : '');
+          el.textContent = label;
+          stores.appendChild(el);
+        });
         $('install').classList.remove('hidden');
       }, 1500);
     </script>
