@@ -30,10 +30,10 @@
                 <data android:scheme="listentogether" />
             </intent-filter>
 
-            <!-- The join page. Verified App Links: https://klaasvm.github.io/.well-known/assetlinks.json
-                 (repo klaasvm/klaasvm.github.io) holds the release key's fingerprint, so Android opens
-                 these links straight in the app. Builds signed with another key (debug) are not verified. -->
-            <intent-filter android:autoVerify="true">
+            <!-- The join page. Not verified App Links (that needs assetlinks.json at the domain root,
+                 outside this repo): the join page has an "open in the app" button, and users can let
+                 the app open these links itself under the app's "Open by default" settings. -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

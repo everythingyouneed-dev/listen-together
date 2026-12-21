@@ -62,11 +62,11 @@ Run `npm run check` (it type-checks the apps against the extension code too).
 - Back button: goes back in the player, then to the jam, then sends the app to
   the background (it does not close it).
 - `listentogether://join#…` links and https links to the join page open the
-  app. The https links are verified App Links: the repo
-  [klaasvm/klaasvm.github.io](https://github.com/klaasvm/klaasvm.github.io)
-  serves `/.well-known/assetlinks.json` with the release key's SHA-256
-  fingerprint. APKs signed with another key (debug builds) are not verified:
-  there the user allows the links under the app's "Open by default" settings.
+  app. The https links are not verified App Links (that would need
+  `/.well-known/assetlinks.json` at the root of `klaasvm.github.io`, which a
+  project page cannot serve), so by default they open in the browser, where
+  the join page's "open in the app" button hands them to the app. Users can
+  let the app open them directly under the app's "Open by default" settings.
 
 ### Spotify
 
@@ -178,9 +178,7 @@ hints) on `accounts.google.*` (`setIdentity` in `LtNativePlugin.java`).
 
 Android only installs updates signed with the same key. The release key
 exists (made on 2026-12-21, kept outside the repo by the maintainer, with a
-backup) and is in the repo's secrets. Its SHA-256 fingerprint is also in
-`assetlinks.json` (see App Links above): a new key would need a new
-fingerprint there, and could not update installed apps.
+backup) and is in the repo's secrets. A new key could not update installed apps.
 
 How it was made (openssl, a PKCS12 keystore; `keytool -genkeypair` works too):
 
