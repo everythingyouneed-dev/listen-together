@@ -3,7 +3,8 @@ name: Release
 # Push a tag like v0.2.0 (see docs/releasing.md) and this workflow:
 #   1. tests and builds the extension for Chrome, Firefox and Edge,
 #   2. makes a GitHub Release with the zips,
-#   3. uploads the new version to every store whose secrets are set,
+#   3. uploads the new version to every store whose secrets are set (only when
+#      the extension's code changed since the previous tag),
 #   4. builds the apps (Windows, Linux, Android) and adds them to the Release.
 # Stores without secrets are skipped, so you can add them one at a time.
 
@@ -29,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the previous tag, to see whether the extension changed
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -57,7 +60,27 @@ jobs:
             --title "$GITHUB_REF_NAME" --generate-notes \
             $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
 
+      # A release for the apps only (the extension's code did not change since the
+      # previous tag) sends nothing to the stores: no review, no update for nothing.
+      - name: Did the extension change?
+        id: changed
+        if: github.event_name == 'push'
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          if [ -z "$prev" ]; then echo "store=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Everything of the extension and the shared core, except the version number the release raises.
+          code=$(git diff --name-only "$prev" HEAD -- apps/extension packages/core ':!apps/extension/package.json' ':!packages/core/package.json')
+          pkg=$(git diff -U0 "$prev" HEAD -- apps/extension/package.json packages/core/package.json | grep -E '^[+-] ' | grep -vE '"version"' || true)
+          if [ -n "$code$pkg" ]; then
+            echo "Extension changed since $prev:"; echo "$code$pkg"
+            echo "store=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The extension did not change since $prev: nothing is sent to the stores."
+            echo "store=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload to the stores
+        if: steps.changed.outputs.store != 'false'
         working-directory: apps/extension
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}

@@ -17,6 +17,8 @@ tags `v0.1.1` and pushes. The tag starts the Release workflow, which:
 2. builds the zips for Chrome, Firefox and Edge,
 3. makes a GitHub Release with those zips (handy for developers and testers),
 4. uploads the version to each store that has secrets set, and submits it for review.
+   Only when the extension's code (apps/extension, packages/core) changed since the
+   previous tag: a release for the apps alone sends nothing to the stores.
 
 A tag with a dash (`v0.2.0-beta.1`) becomes a pre-release on GitHub.
 
