@@ -30,6 +30,20 @@ export interface Rect {
   height: number;
 }
 
+/** A newer version of the app. */
+export interface AppUpdate {
+  version: string;
+  /**
+   * available: can be downloaded (Android, on request).
+   * downloading: on its way (progress 0..1 when known).
+   * ready: downloaded; installUpdate() restarts into it (desktop).
+   * permission: Android wants the user to allow installing apps from this app first.
+   * failed: the download or install did not work; installUpdate() tries again.
+   */
+  state: 'available' | 'downloading' | 'ready' | 'permission' | 'failed';
+  progress?: number;
+}
+
 export interface Native {
   readonly platform: 'electron' | 'android' | 'web';
   readonly os: 'linux' | 'windows' | 'mac' | 'android' | 'other';
@@ -69,4 +83,8 @@ export interface Native {
    * connection ('get') or hands over its own ('put'). See the extension's lib/app-link.ts.
    */
   onShareRequest?(handler: (op: 'get' | 'put', body?: unknown) => Promise<unknown>): void;
+  /** Updates of the app itself (desktop: electron-updater; Android: the GitHub release's APK). */
+  onUpdate?(cb: (update: AppUpdate) => void): void;
+  /** Desktop: restart into the downloaded version. Android: download the new APK and hand it to Android's installer. */
+  installUpdate?(): void;
 }

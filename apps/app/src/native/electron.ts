@@ -1,5 +1,5 @@
 /** Desktop: talks to the Electron main process through the preload (apps/desktop/src/preload.ts). */
-import type { Native, PlayerEvent, PlayerKind } from './types';
+import type { AppUpdate, Native, PlayerEvent, PlayerKind } from './types';
 
 export interface ElectronBridge {
   invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T>;
@@ -40,6 +40,8 @@ export async function electronNative(bridge: ElectronBridge): Promise<Native> {
     onDeepLink: (cb) => bridge.on('deep-link', (url) => cb(String(url))),
     onBack: () => {},
     minimize: () => bridge.send('minimize'),
+    onUpdate: (cb) => bridge.on('update', (u) => cb(u as AppUpdate)),
+    installUpdate: () => bridge.send('update:install'),
     onShareRequest: (handler) =>
       bridge.on('share:request', (id, op, body) => {
         void handler(op as 'get' | 'put', body)

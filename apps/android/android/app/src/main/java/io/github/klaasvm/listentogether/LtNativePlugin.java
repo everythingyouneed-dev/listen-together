@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -22,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.webkit.UserAgentMetadata;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
@@ -32,7 +34,15 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +64,10 @@ import java.util.regex.Pattern;
  * it through the Spotify Web API.
  *
  * setJamActive starts or stops JamService (the foreground service).
+ *
+ * installUpdate downloads the APK of a newer GitHub Release and opens
+ * Android's installer with it. Android only installs it over this app when it
+ * is signed with the same key.
  */
 @CapacitorPlugin(name = "LtNative")
 public class LtNativePlugin extends Plugin {
@@ -66,7 +80,18 @@ public class LtNativePlugin extends Plugin {
         "(^|\\.)(youtube\\.com|google\\.[a-z.]+|gstatic\\.com)$"
     );
 
+    /**
+     * Google's sign-in. It refuses a WebView that claims to be desktop Chrome
+     * ("This browser or app may not be secure"), so on these pages the player
+     * is what it is: an Android WebView, with its own user agent and client hints.
+     */
+    private static final Pattern LOGIN_HOSTS = Pattern.compile("^accounts\\.google\\.[a-z.]+$");
+
     private final Map<String, PlayerWebView> players = new LinkedHashMap<>();
+    /** Players that show Google's sign-in right now (with the WebView's own identity). */
+    private final Set<WebView> signingIn = new HashSet<>();
+    /** The WebView's own client hints, from before we replaced them. */
+    private UserAgentMetadata webViewHints;
     private final Map<String, String> scripts = new HashMap<>();
     private FrameLayout container;
     private String shown;
@@ -86,7 +111,10 @@ public class LtNativePlugin extends Plugin {
             boolean isNew = !players.containsKey(kind);
             PlayerWebView view = isNew ? createPlayer(kind, script) : players.get(kind);
             String target = url != null && allowed(url) ? url : isNew ? HOME.get(kind) : null;
-            if (target != null) view.loadUrl(target);
+            if (target != null) {
+                setIdentity(view, isLogin(target));
+                view.loadUrl(target);
+            }
             emit(kind, "opened", null, null);
             call.resolve();
         });
@@ -187,6 +215,9 @@ public class LtNativePlugin extends Plugin {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(false);
+        if (webViewHints == null && WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            webViewHints = WebSettingsCompat.getUserAgentMetadata(s);
+        }
         desktopClientHints(s);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true);
@@ -205,7 +236,14 @@ public class LtNativePlugin extends Plugin {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 Uri uri = req.getUrl();
                 String scheme = uri.getScheme();
-                if (("https".equals(scheme) || "http".equals(scheme)) && allowed(uri.toString())) return false;
+                if (("https".equals(scheme) || "http".equals(scheme)) && allowed(uri.toString())) {
+                    // Into or out of Google's sign-in: switch identity, then load it again with that one.
+                    if (req.isForMainFrame() && setIdentity(v, isLogin(uri.toString()))) {
+                        v.loadUrl(uri.toString());
+                        return true;
+                    }
+                    return false;
+                }
                 openExternal(uri);
                 return true;
             }
@@ -227,8 +265,10 @@ public class LtNativePlugin extends Plugin {
                 // The page crashed or was killed: start this player again.
                 players.remove(kind);
                 container.removeView(v);
+                signingIn.remove(v);
                 v.destroy();
                 PlayerWebView fresh = createPlayer(kind, script);
+                setIdentity(fresh, false);
                 fresh.loadUrl(HOME.get(kind));
                 return true;
             }
@@ -249,6 +289,27 @@ public class LtNativePlugin extends Plugin {
     private static boolean allowed(String url) {
         String host = Uri.parse(url).getHost();
         return host != null && PLAYER_HOSTS.matcher(host).find();
+    }
+
+    private static boolean isLogin(String url) {
+        String host = Uri.parse(url).getHost();
+        return host != null && LOGIN_HOSTS.matcher(host).find();
+    }
+
+    /** Desktop Chrome (the YouTube Music site) or the WebView itself (Google's sign-in). True when it changed. */
+    private boolean setIdentity(WebView v, boolean login) {
+        if (signingIn.contains(v) == login) return false;
+        WebSettings s = v.getSettings();
+        if (login) {
+            signingIn.add(v);
+            s.setUserAgentString(null); // the WebView's default
+            if (webViewHints != null) WebSettingsCompat.setUserAgentMetadata(s, webViewHints);
+        } else {
+            signingIn.remove(v);
+            s.setUserAgentString(desktopUserAgent());
+            desktopClientHints(s);
+        }
+        return true;
     }
 
     private static boolean isPlayerOrigin(String url) {
@@ -353,11 +414,103 @@ public class LtNativePlugin extends Plugin {
         ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4711);
     }
 
+    // ------------------------------------------------------------ updates
+
+    private static final String RELEASE_DOWNLOADS = "https://github.com/klaasvm/listen-together/releases/download/";
+
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || !url.startsWith(RELEASE_DOWNLOADS) || !url.endsWith(".apk")) {
+            call.reject("Not a Listen Together release");
+            return;
+        }
+        Activity activity = getActivity();
+        // Android 8+: the user allows installing apps from this app once ("Install unknown apps").
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.getPackageManager().canRequestPackageInstalls()) {
+            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
+            JSObject res = new JSObject();
+            res.put("status", "permission");
+            call.resolve(res);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "updates");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no cache dir");
+                File apk = new File(dir, "update.apk");
+                download(url, apk);
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".updates", apk);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri, "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.runOnUiThread(() -> {
+                    try {
+                        activity.startActivity(install);
+                        JSObject res = new JSObject();
+                        res.put("status", "installing");
+                        call.resolve(res);
+                    } catch (ActivityNotFoundException e) {
+                        call.reject("No installer");
+                    }
+                });
+            } catch (Exception e) {
+                call.reject("Update download failed: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    /** Downloads `url` to `out`, following GitHub's redirect to its download host, and reports progress. */
+    private void download(String url, File out) throws IOException {
+        HttpURLConnection conn = null;
+        for (int hops = 0; ; hops++) {
+            if (hops > 5) throw new IOException("too many redirects");
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            int code = conn.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || !location.startsWith("https://")) throw new IOException("bad redirect");
+                url = location;
+                continue;
+            }
+            if (code != 200) {
+                conn.disconnect();
+                throw new IOException("HTTP " + code);
+            }
+            break;
+        }
+        long total = conn.getContentLengthLong();
+        long done = 0;
+        long lastReport = 0;
+        try (InputStream in = conn.getInputStream(); OutputStream os = new FileOutputStream(out)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+                done += n;
+                long now = System.currentTimeMillis();
+                if (total > 0 && now - lastReport > 250) {
+                    lastReport = now;
+                    JSObject p = new JSObject();
+                    p.put("progress", (double) done / total);
+                    notifyListeners("updateProgress", p);
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     @Override
     protected void handleOnDestroy() {
         // The app was closed for real: the jam is over.
         JamService.stop(getContext());
         for (PlayerWebView v : players.values()) v.destroy();
         players.clear();
+        signingIn.clear();
     }
 }

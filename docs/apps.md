@@ -146,6 +146,34 @@ Desktop with a separate profile: `LT_USER_DATA=/tmp/lt npm run desktop`.
 
 and adds them to the GitHub Release.
 
+### Downloads and updates
+
+- Users download from https://klaasvm.github.io/listen-together/download.html
+  (`pages/download.html`): it recognizes the system, asks the GitHub API for
+  the latest release and links its file directly, with short install steps.
+  Without the API (offline, rate limit) the buttons lead to the release page.
+- **Desktop:** electron-updater (`setupUpdates()` in `apps/desktop/src/main.ts`)
+  reads `latest.yml` (Windows) / `latest-linux.yml` (Linux) of the latest
+  GitHub Release, every 4 hours. It downloads a new version in the background
+  (only the changed blocks, through the `.blockmap` files), then the app shows
+  "Version x is ready · Restart" (also in the tray menu). Quitting installs it
+  too. The Release workflow uploads those `.yml` and `.blockmap` files: never
+  remove them from a release. Test against a local server:
+  `LT_UPDATE_URL=http://127.0.0.1:8765/ ./Listen-Together-….AppImage`, with a
+  newer build's `latest-linux.yml` and AppImage served there.
+- **Android:** the app asks the GitHub API for the latest release (at start,
+  on resume, every 6 hours). With a newer `-android.apk` it offers
+  "Update"; `LtNativePlugin.installUpdate` downloads it and opens Android's
+  installer (first time: the user allows "Install unknown apps" for the app).
+  Android only installs it when it is signed with the same key.
+
+### Google sign-in on Android
+
+Google refuses to sign in in a WebView that poses as desktop Chrome ("This
+browser or app may not be secure"). So the player WebView is desktop Chrome
+on YouTube Music, but its own self (Android WebView user agent and client
+hints) on `accounts.google.*` (`setIdentity` in `LtNativePlugin.java`).
+
 ### Android signing key (once)
 
 Android only installs updates signed with the same key. The release key

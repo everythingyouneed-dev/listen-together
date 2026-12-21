@@ -15,8 +15,8 @@ https://klaasvm.github.io/listen-together/#k7Qp2xVfL9mWz3RtYb8NcA
 
 - **Chrome / Edge:** [Chrome Web Store](https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik)
 - **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/listen-together/)
-- **Windows, Linux, Android app:** [latest release](https://github.com/klaasvm/listen-together/releases/latest)
-  (`.exe`, `.AppImage` / `.deb`, `.apk`). The app has YouTube Music built in, controls your own Spotify app, and keeps the jam going in the background. Link it with the extension (Settings) and your Spotify connection is shared between both. See [docs/apps.md](docs/apps.md).
+- **Windows, Linux, Android app:** [download page](https://klaasvm.github.io/listen-together/download.html)
+  (`.exe`, `.AppImage` / `.deb`, `.apk`; it picks the right one for you). The apps update themselves. The app has YouTube Music built in, controls your own Spotify app, and keeps the jam going in the background. Link it with the extension (Settings) and your Spotify connection is shared between both. See [docs/apps.md](docs/apps.md).
 
 See [PLAN.txt](PLAN.txt) for the roadmap and [docs/protocol.md](docs/protocol.md) for the protocol.
 

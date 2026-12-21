@@ -18,6 +18,7 @@
     "dbus-next": "^0.10.2",
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0"
   },
@@ -43,6 +44,14 @@
         "schemes": [
           "listentogether"
         ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "klaasvm",
+        "repo": "listen-together",
+        "releaseType": "release"
       }
     ],
     "linux": {

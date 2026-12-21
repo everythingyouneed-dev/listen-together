@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Download Listen Together for Windows, Linux and Android, or get the browser extension." />
+    <title>Download Listen Together</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0e0f13;
+        --card: #181a21;
+        --line: #2a2d38;
+        --text: #f2f3f7;
+        --muted: #9aa0b4;
+        --accent: #8b5cf6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(1200px 600px at 50% -10%, #2a1d4d 0%, var(--bg) 60%);
+        color: var(--text);
+        font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        padding: 24px;
+      }
+      .card {
+        width: min(520px, 100%);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 32px 28px;
+      }
+      .center { text-align: center; }
+      .logo { width: 56px; height: 56px; margin: 0 auto 16px; display: block; }
+      h1 { margin: 0 0 4px; font-size: 24px; }
+      h2 { font-size: 16px; margin: 28px 0 8px; }
+      p { margin: 8px 0; color: var(--muted); }
+      a.btn {
+        display: inline-block; padding: 10px 16px; border-radius: 12px; text-decoration: none;
+        background: var(--accent); color: white; font-weight: 600;
+      }
+      a.btn.big { display: block; padding: 16px; font-size: 18px; text-align: center; margin-top: 20px; }
+      a.btn.secondary { background: transparent; border: 1px solid var(--line); color: var(--text); }
+      .meta { text-align: center; font-size: 13px; color: var(--muted); margin-top: 6px; min-height: 1.5em; }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      ol { margin: 8px 0; padding-left: 22px; color: var(--muted); }
+      ol li { margin: 4px 0; }
+      ol b, p b { color: var(--text); }
+      code { background: #1f222b; border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; font-size: 13px; }
+      .others { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+      .others a { color: var(--text); }
+      .others span { color: var(--muted); font-size: 13px; }
+      .hidden { display: none; }
+      small { color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="center">
+        <img class="logo" src="icon.svg" alt="" />
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+      </div>
+
+      <div id="main"></div>
+      <div class="meta" id="meta"></div>
+
+      <h2 id="steps-title"></h2>
+      <ol id="steps"></ol>
+      <p id="updates"></p>
+
+      <h2 id="ext-title"></h2>
+      <p id="ext-text"></p>
+      <div class="actions">
+        <a class="btn secondary" href="https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik" target="_blank" rel="noopener">Chrome / Edge</a>
+        <a class="btn secondary" href="https://addons.mozilla.org/firefox/addon/listen-together/" target="_blank" rel="noopener">Firefox</a>
+      </div>
+
+      <h2 id="others-title"></h2>
+      <div class="others" id="others"></div>
+      <p><small id="all"></small></p>
+    </main>
+
+    <script>
+      const nl = (navigator.language || '').toLowerCase().startsWith('nl');
+      const RELEASES = 'https://github.com/klaasvm/listen-together/releases/latest';
+      const API = 'https://api.github.com/repos/klaasvm/listen-together/releases/latest';
+
+      const T = nl
+        ? {
+            title: 'Listen Together downloaden',
+            sub: 'Samen luisteren via Spotify en YouTube Music. Gratis, geen account nodig.',
+            download: { windows: 'Download voor Windows', linux: 'Download voor Linux (AppImage)', deb: 'Linux (.deb, Ubuntu/Debian)', android: 'Download voor Android' },
+            other: 'Download',
+            steps: 'Installeren',
+            stepsBy: {
+              windows: [
+                'Open het gedownloade bestand <b>Listen-Together-…-win-x64.exe</b>.',
+                'Zegt Windows <b>"Windows heeft uw pc beschermd"</b>? Klik op <b>Meer info</b> en dan op <b>Toch uitvoeren</b>. (De app is nog niet bij Microsoft geregistreerd; dat is normaal.)',
+                'De app installeert en start vanzelf. Je vindt hem daarna in het Startmenu.',
+              ],
+              linux: [
+                '<b>AppImage</b> (werkt overal): rechtsklik op het bestand → Eigenschappen → zet <b>Uitvoeren als programma</b> aan, en dubbelklik. Of in een terminal: <code>chmod +x Listen-Together-*.AppImage</code>.',
+                '<b>.deb</b> (Ubuntu, Debian, Mint): dubbelklik om te installeren, of <code>sudo apt install ./Listen-Together-*.deb</code>.',
+              ],
+              android: [
+                'Tik op de melding <b>Download voltooid</b> (of open het bestand in <b>Downloads</b>).',
+                'Vraagt Android of je apps uit deze bron mag installeren? Tik op <b>Instellingen</b>, zet het aan en ga terug.',
+                'Tik op <b>Installeren</b>. Waarschuwt Play Protect? Kies <b>Toch installeren</b> (de app staat niet in de Play Store).',
+              ],
+              mac: [
+                'Voor Mac, iPhone en iPad is er nog geen app.',
+                'Gebruik op je Mac de browserextensie hieronder (Chrome, Edge of Firefox).',
+              ],
+            },
+            updates: 'Updates gaan vanzelf: de app haalt nieuwe versies zelf binnen en vraagt je enkel om te herstarten (Android: om te installeren).',
+            ext: 'Liever in je browser?',
+            extText: 'De browserextensie doet hetzelfde, in je eigen Spotify- of YouTube Music-tabblad.',
+            others: 'Andere systemen',
+            all: 'Alle bestanden en vorige versies staan op',
+            loading: 'Nieuwste versie ophalen…',
+            version: (v, mb) => `Versie ${v} · ${mb} MB`,
+            noApp: 'Geen app voor dit systeem',
+          }
+        : {
+            title: 'Download Listen Together',
+            sub: 'Listen together on Spotify and YouTube Music. Free, no account needed.',
+            download: { windows: 'Download for Windows', linux: 'Download for Linux (AppImage)', deb: 'Linux (.deb, Ubuntu/Debian)', android: 'Download for Android' },
+            other: 'Download',
+            steps: 'Install',
+            stepsBy: {
+              windows: [
+                'Open the downloaded file <b>Listen-Together-…-win-x64.exe</b>.',
+                'Does Windows say <b>"Windows protected your PC"</b>? Click <b>More info</b>, then <b>Run anyway</b>. (The app is not registered with Microsoft yet; that is normal.)',
+                'The app installs and starts by itself. You find it in the Start menu afterwards.',
+              ],
+              linux: [
+                '<b>AppImage</b> (works everywhere): right-click the file → Properties → turn on <b>Allow executing as program</b>, then double-click it. Or in a terminal: <code>chmod +x Listen-Together-*.AppImage</code>.',
+                '<b>.deb</b> (Ubuntu, Debian, Mint): double-click to install, or <code>sudo apt install ./Listen-Together-*.deb</code>.',
+              ],
+              android: [
+                'Tap the <b>Download complete</b> notification (or open the file in <b>Downloads</b>).',
+                'Does Android ask whether apps from this source may be installed? Tap <b>Settings</b>, allow it and go back.',
+                'Tap <b>Install</b>. Does Play Protect warn? Choose <b>Install anyway</b> (the app is not on the Play Store).',
+              ],
+              mac: [
+                'There is no app for Mac, iPhone and iPad yet.',
+                'On your Mac, use the browser extension below (Chrome, Edge or Firefox).',
+              ],
+            },
+            updates: 'Updates are automatic: the app fetches new versions itself and only asks you to restart (Android: to install).',
+            ext: 'Rather in your browser?',
+            extText: 'The browser extension does the same, in your own Spotify or YouTube Music tab.',
+            others: 'Other systems',
+            all: 'All files and older versions are on',
+            loading: 'Getting the latest version…',
+            version: (v, mb) => `Version ${v} · ${mb} MB`,
+            noApp: 'No app for this system',
+          };
+
+      const $ = (id) => document.getElementById(id);
+      document.documentElement.lang = nl ? 'nl' : 'en';
+      for (const [id, key] of [['title', 'title'], ['sub', 'sub'], ['steps-title', 'steps'], ['updates', 'updates'], ['ext-title', 'ext'], ['ext-text', 'extText'], ['others-title', 'others']]) {
+        $(id).textContent = T[key];
+      }
+      $('all').innerHTML = `${T.all} <a href="${RELEASES}" target="_blank" rel="noopener">GitHub</a>.`;
+
+      const ua = navigator.userAgent;
+      const os = /android/i.test(ua) ? 'android'
+        : /iphone|ipad|ipod|macintosh|mac os x/i.test(ua) ? 'mac'
+        : /windows/i.test(ua) ? 'windows'
+        : /linux|x11|cros/i.test(ua) ? 'linux'
+        : 'windows';
+
+      /** Which file of the release each download is. */
+      const FILES = {
+        windows: (n) => n.endsWith('.exe'),
+        linux: (n) => n.endsWith('.AppImage'),
+        deb: (n) => n.endsWith('.deb'),
+        android: (n) => n.endsWith('-android.apk'),
+      };
+
+      function link(href, label, cls) {
+        const a = document.createElement('a');
+        a.href = href;
+        a.className = cls;
+        a.textContent = label;
+        return a;
+      }
+
+      // Until the release is known, the buttons lead to the release page.
+      const urls = {};
+      function render(release) {
+        const main = $('main');
+        main.innerHTML = '';
+        const mainKinds = os === 'mac' ? [] : os === 'linux' ? ['linux', 'deb'] : [os];
+        mainKinds.forEach((k, i) => main.appendChild(link(urls[k] || RELEASES, T.download[k], 'btn big' + (i ? ' secondary' : ''))));
+
+        const first = release && mainKinds[0] && release.assets.find((a) => FILES[mainKinds[0]](a.name));
+        $('meta').textContent = first ? T.version(release.tag_name.replace(/^v/, ''), Math.round(first.size / 1e6)) : release ? '' : T.loading;
+
+        $('steps').innerHTML = T.stepsBy[os].map((s) => `<li>${s}</li>`).join('');
+        $('updates').classList.toggle('hidden', os === 'mac');
+
+        const others = $('others');
+        others.innerHTML = '';
+        for (const k of ['windows', 'linux', 'deb', 'android']) {
+          if (mainKinds.includes(k)) continue;
+          others.appendChild(link(urls[k] || RELEASES, T.download[k], ''));
+          const asset = release && release.assets.find((a) => FILES[k](a.name));
+          const size = document.createElement('span');
+          size.textContent = asset ? `${Math.round(asset.size / 1e6)} MB` : '';
+          others.appendChild(size);
+        }
+      }
+
+      render(null);
+      fetch(API, { headers: { Accept: 'application/vnd.github+json' } })
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((release) => {
+          for (const [k, match] of Object.entries(FILES)) {
+            const asset = release.assets.find((a) => match(a.name));
+            if (asset) urls[k] = asset.browser_download_url;
+          }
+          render(release);
+        })
+        .catch(() => {
+          // GitHub unreachable or rate limited: the buttons keep leading to the release page.
+          $('meta').textContent = '';
+        });
+    </script>
+  </body>
+</html>

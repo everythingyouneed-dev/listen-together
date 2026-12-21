@@ -9,6 +9,7 @@
   import App from '@/lib/ui/App.svelte';
   import { toBg } from '@/lib/rpc';
   import { native, type PlayerKind } from './native';
+  import type { AppUpdate } from './native/types';
   import { HOME, openPlayers, playerEvents, showPlayer } from './players';
   import { at } from './i18n';
   import SpotifyPanel from './SpotifyPanel.svelte';
@@ -25,6 +26,8 @@
   let open = $state<PlayerKind[]>([...openPlayers()]);
   let area = $state<HTMLElement>();
   let toast = $state('');
+  let update = $state<AppUpdate | null>(null);
+  let hiddenUpdate = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const current = $derived<PlayerKind | null>(wide ? side : tab === 'jam' ? null : tab);
@@ -81,6 +84,7 @@
     if (area) ro.observe(area);
     window.addEventListener('resize', layout);
 
+    n.onUpdate?.((u) => (update = u));
     n.onBack(back);
     n.onDeepLink((url) => {
       const secret = parseLink(url);
@@ -99,6 +103,16 @@
   });
 
   const color: Record<PlayerKind, string> = { yt: '#FF0033', sp: '#1DB954' };
+
+  const updateText = (u: AppUpdate) => {
+    if (u.state === 'downloading') return at('updDownloading') + (u.progress ? ` ${Math.round(u.progress * 100)}%` : '');
+    if (u.state === 'ready') return at('updReady').replace('{v}', u.version);
+    if (u.state === 'permission') return at('updPermission');
+    if (u.state === 'failed') return at('updFailed');
+    return at('updAvailable').replace('{v}', u.version);
+  };
+  const updateButton = (u: AppUpdate) =>
+    u.state === 'ready' ? at('updRestart') : u.state === 'failed' ? at('updRetry') : at('updInstall');
   const label = (k: PlayerKind) => (k === 'yt' ? at('ytmusic') : at('spotify'));
 </script>
 
@@ -106,6 +120,15 @@
 
 <div class="shell" class:wide>
   <aside class="jam" class:hidden={!wide && tab !== 'jam'}>
+    {#if update && hiddenUpdate !== update.version}
+      <div class="update">
+        <span class="grow small">{updateText(update)}</span>
+        {#if update.state !== 'downloading'}
+          <button class="primary" onclick={() => n.installUpdate?.()}>{updateButton(update)}</button>
+          <button class="ghost" title="✕" onclick={() => (hiddenUpdate = update!.version)}>✕</button>
+        {/if}
+      </div>
+    {/if}
     <App />
   </aside>
 

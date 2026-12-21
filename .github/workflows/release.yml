@@ -122,6 +122,8 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
             apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
       - name: Add to the GitHub Release
         if: github.event_name == 'push'
         shell: bash
@@ -129,7 +131,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.exe --clobber
+          # latest*.yml and the blockmaps are what the installed apps' auto-updater (electron-updater) reads.
+          gh release upload "$GITHUB_REF_NAME" apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.exe apps/desktop/release/*.blockmap apps/desktop/release/latest*.yml --clobber
 
   android:
     needs: release

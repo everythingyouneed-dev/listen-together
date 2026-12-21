@@ -13,6 +13,14 @@ const en = {
   openSpotifyApp: 'Open Spotify',
   noPlayers: 'The players only work in the desktop and Android app. Here you only see the jam screen.',
   jamRunning: 'Jam running',
+  updAvailable: 'Version {v} is available.',
+  updDownloading: 'Downloading the update…',
+  updReady: 'Version {v} is ready.',
+  updPermission: 'Allow "Install unknown apps" for Listen Together, then tap Update again.',
+  updFailed: 'The update did not work.',
+  updInstall: 'Update',
+  updRestart: 'Restart',
+  updRetry: 'Try again',
 };
 type Dict = typeof en;
 const nl: Dict = {
@@ -29,6 +37,14 @@ const nl: Dict = {
   openSpotifyApp: 'Open Spotify',
   noPlayers: 'De spelers werken alleen in de desktop- en Android-app. Hier zie je enkel het jamscherm.',
   jamRunning: 'Jam bezig',
+  updAvailable: 'Versie {v} is beschikbaar.',
+  updDownloading: 'Update downloaden…',
+  updReady: 'Versie {v} staat klaar.',
+  updPermission: 'Sta "Onbekende apps installeren" toe voor Listen Together en tik dan opnieuw op Updaten.',
+  updFailed: 'De update is mislukt.',
+  updInstall: 'Updaten',
+  updRestart: 'Herstarten',
+  updRetry: 'Opnieuw',
 };
 const dict = navigator.language.toLowerCase().startsWith('nl') ? nl : en;
 export const at = (k: keyof Dict) => dict[k];

@@ -12,6 +12,11 @@
  *
  * Closing the window keeps the app (and a running jam) alive in the tray.
  *
+ * Updates: electron-updater checks the GitHub Releases (latest.yml /
+ * latest-linux.yml), downloads a new version in the background and installs
+ * it when the app restarts (the user's choice: "Restart to update", or the
+ * next quit). Windows (NSIS) and Linux (AppImage, .deb) alike.
+ *
  * The browser extension on the same computer can share its Spotify connection
  * with the app (and the other way round) over a small server on 127.0.0.1
  * that only answers browser extensions: see linkServer() below and the
@@ -22,6 +27,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { autoUpdater } from 'electron-updater';
 import { SpotifyMpris } from './mpris';
 
 type Kind = 'yt' | 'sp';
@@ -226,6 +232,45 @@ function authFlow(url: string): Promise<string | null> {
   });
 }
 
+// ---------------------------------------------------------------- updates
+
+/** The version that is downloaded and installs on the next start. */
+let updateReady: string | null = null;
+const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+
+function setupUpdates() {
+  // Only installed builds update themselves (not `npm start`). LT_UPDATE_URL points a build at a test server.
+  const testFeed = process.env.LT_UPDATE_URL;
+  if (!app.isPackaged && !testFeed) return;
+  if (testFeed) {
+    autoUpdater.forceDevUpdateConfig = true;
+    autoUpdater.setFeedURL({ provider: 'generic', url: testFeed });
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = info.version;
+    send('update', { version: info.version, state: 'ready' });
+    updateTrayMenu();
+    if (!win?.isVisible() && Notification.isSupported()) {
+      const note = new Notification({ title: 'Listen Together', body: `Version ${info.version} is ready. Click to restart and update.` });
+      note.on('click', installUpdate);
+      note.show();
+    }
+  });
+  autoUpdater.on('error', (e) => console.warn(`Update check failed: ${e.message}`));
+  const check = () => void autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 10_000);
+  setInterval(check, UPDATE_EVERY_MS);
+}
+
+/** Quits, installs the downloaded version and starts it again. */
+function installUpdate() {
+  if (!updateReady) return;
+  quitting = true;
+  autoUpdater.quitAndInstall(true, true);
+}
+
 // ---------------------------------------------------------------- extension link
 
 let shareSeq = 0;
@@ -316,7 +361,9 @@ function setupIpc() {
       send('deep-link', pendingLink);
       pendingLink = null;
     }
+    if (updateReady) send('update', { version: updateReady, state: 'ready' });
   });
+  ipcMain.on('update:install', installUpdate);
 
   ipcMain.handle('player:open', async (_e, kind: Kind, url?: string) => {
     if (kind !== 'yt') return openSpotify();
@@ -379,12 +426,11 @@ function trayIcon() {
   return img;
 }
 
-function createTray() {
-  tray = new Tray(trayIcon());
-  tray.setToolTip('Listen Together');
-  tray.setContextMenu(
+function updateTrayMenu() {
+  tray?.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Listen Together', click: showWindow },
+      ...(updateReady ? [{ label: `Restart to update (${updateReady})`, click: installUpdate }] : []),
       { type: 'separator' },
       {
         label: 'Quit',
@@ -395,6 +441,12 @@ function createTray() {
       },
     ]),
   );
+}
+
+function createTray() {
+  tray = new Tray(trayIcon());
+  tray.setToolTip('Listen Together');
+  updateTrayMenu();
   tray.on('click', showWindow);
 }
 
@@ -481,4 +533,5 @@ void app.whenReady().then(() => {
   linkServer();
   createTray();
   createWindow();
+  setupUpdates();
 });

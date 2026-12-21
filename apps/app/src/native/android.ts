@@ -3,11 +3,16 @@
  * java/.../LtNativePlugin.java) runs the players in their own WebViews and the
  * foreground service that keeps a jam alive in the background. Logins and web
  * pages open in a Custom Tab (@capacitor/browser).
+ *
+ * Updates: the app looks at the latest GitHub Release now and then. When it
+ * has a newer APK, the app offers it; on request LtNative downloads it and
+ * hands it to Android's installer, which only accepts it when it is signed
+ * with the same key as the installed app.
  */
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import type { Native, PlayerEvent, PlayerKind, Rect } from './types';
+import type { AppUpdate, Native, PlayerEvent, PlayerKind, Rect } from './types';
 
 interface LtNativePlugin {
   openPlayer(o: { kind: PlayerKind; url?: string; script: string }): Promise<void>;
@@ -18,11 +23,76 @@ interface LtNativePlugin {
   openSpotify(o: { trackId?: string }): Promise<void>;
   openPlayers(): Promise<{ kinds: PlayerKind[] }>;
   addListener(event: 'player', cb: (e: { kind: PlayerKind; type: string; data?: string; url?: string }) => void): Promise<unknown>;
+  addListener(event: 'updateProgress', cb: (e: { progress: number }) => void): Promise<unknown>;
+  /** Downloads the APK and opens Android's installer. 'permission': the user must allow installing apps from this app first. */
+  installUpdate(o: { url: string }): Promise<{ status: 'installing' | 'permission' }>;
 }
 
 const LtNative = registerPlugin<LtNativePlugin>('LtNative');
 
 const REDIRECT = 'listentogether://spotify';
+const LATEST_RELEASE = 'https://api.github.com/repos/klaasvm/listen-together/releases/latest';
+const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/** a > b for versions like 1.2.3. */
+function newer(a: string, b: string): boolean {
+  const pa = a.split('-')[0]!.split('.').map(Number);
+  const pb = b.split('-')[0]!.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  return false;
+}
+
+/** Offers the APK of a newer GitHub Release. */
+function androidUpdates(current: string) {
+  let update: AppUpdate | null = null;
+  let apkUrl = '';
+  const cbs: ((u: AppUpdate) => void)[] = [];
+  const emit = (u: AppUpdate) => {
+    update = u;
+    cbs.forEach((cb) => cb(u));
+  };
+
+  async function check() {
+    if (update && update.state !== 'available') return; // busy with one already
+    try {
+      const res = await fetch(LATEST_RELEASE, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) return;
+      const rel = (await res.json()) as { tag_name?: string; assets?: { name: string; browser_download_url: string }[] };
+      const version = String(rel.tag_name ?? '').replace(/^v/, '');
+      const apk = rel.assets?.find((a) => a.name.endsWith('-android.apk'));
+      if (!apk || !newer(version, current)) return;
+      apkUrl = apk.browser_download_url;
+      if (update?.version !== version) emit({ version, state: 'available' });
+    } catch {
+      // Offline: next time.
+    }
+  }
+  setTimeout(() => void check(), 15_000);
+  setInterval(() => void check(), UPDATE_EVERY_MS);
+  void App.addListener('resume', () => void check());
+  void LtNative.addListener('updateProgress', ({ progress }) => {
+    if (update) emit({ version: update.version, state: 'downloading', progress });
+  });
+
+  return {
+    onUpdate(cb: (u: AppUpdate) => void) {
+      cbs.push(cb);
+      if (update) cb(update);
+    },
+    async install() {
+      if (!update || !apkUrl || update.state === 'downloading') return;
+      const { version } = update;
+      emit({ version, state: 'downloading' });
+      try {
+        const { status } = await LtNative.installUpdate({ url: apkUrl });
+        // Installing: Android shows its dialog. Should the user cancel it, the offer stays.
+        emit({ version, state: status === 'permission' ? 'permission' : 'available' });
+      } catch {
+        emit({ version, state: 'failed' });
+      }
+    },
+  };
+}
 
 export async function androidNative(): Promise<Native> {
   const info = await App.getInfo();
@@ -32,6 +102,7 @@ export async function androidNative(): Promise<Native> {
   let pendingAuth: ((url: string | null) => void) | null = null;
   const deepLinkCbs: ((url: string) => void)[] = [];
   const launch = await App.getLaunchUrl();
+  const updates = androidUpdates(info.version);
 
   void App.addListener('appUrlOpen', ({ url }) => {
     if (url.startsWith(REDIRECT) && pendingAuth) {
@@ -113,6 +184,8 @@ export async function androidNative(): Promise<Native> {
     minimize() {
       void App.minimizeApp();
     },
+    onUpdate: (cb) => updates.onUpdate(cb),
+    installUpdate: () => void updates.install(),
   };
   return native;
 }

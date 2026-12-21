@@ -2,8 +2,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 const INVOKE = new Set(['info', 'ready', 'player:open', 'player:back', 'auth']);
-const SEND = new Set(['player:send', 'player:layout', 'open-external', 'spotify:open', 'jam-active', 'minimize', 'share:reply']);
-const ON = new Set(['player:event', 'deep-link', 'share:request']);
+const SEND = new Set(['player:send', 'player:layout', 'open-external', 'spotify:open', 'jam-active', 'minimize', 'share:reply', 'update:install']);
+const ON = new Set(['player:event', 'deep-link', 'share:request', 'update']);
 
 contextBridge.exposeInMainWorld('ltElectron', {
   invoke: (channel: string, ...args: unknown[]) => {
