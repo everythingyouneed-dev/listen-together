@@ -91,7 +91,9 @@
             needsLogin: 'Koppel Spotify via het extensie-icoon.',
             openYt: 'Open YouTube Music',
             openSp: 'Open Spotify',
-            install: 'Installeer eerst de Listen Together-extensie en open deze link daarna opnieuw.',
+            install: 'Open deze jam in de Listen Together-app, of installeer de extensie en open deze link daarna opnieuw.',
+            openApp: 'Open in de app',
+            getApp: 'App downloaden (Windows, Linux, Android)',
             privacy: 'De sleutel van de jam staat alleen in de link (na de #) en wordt nooit naar een server gestuurd.',
           }
         : {
@@ -111,7 +113,9 @@
             needsLogin: 'Connect Spotify from the extension icon.',
             openYt: 'Open YouTube Music',
             openSp: 'Open Spotify',
-            install: 'Install the Listen Together extension first, then open this link again.',
+            install: 'Open this jam in the Listen Together app, or install the extension and open this link again.',
+            openApp: 'Open in the app',
+            getApp: 'Get the app (Windows, Linux, Android)',
             privacy: 'The jam key only lives in the link (after the #) and is never sent to any server.',
           };
 
@@ -183,15 +187,21 @@
         const stores = $('stores');
         stores.innerHTML = '';
         const isFirefox = /firefox/i.test(navigator.userAgent);
+        // The desktop and Android apps handle listentogether:// links.
+        const appLink = 'listentogether://join' + location.hash;
         [
-          ['Chrome / Edge', 'https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik'],
-          ['Firefox', 'https://addons.mozilla.org/firefox/addon/listen-together/'],
-        ].forEach(([label, href], i) => {
+          [T.openApp, appLink, true, false],
+          ['Chrome / Edge', 'https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik', false, isFirefox],
+          ['Firefox', 'https://addons.mozilla.org/firefox/addon/listen-together/', false, !isFirefox],
+          [T.getApp, 'https://github.com/klaasvm/listen-together/releases/latest', false, true],
+        ].forEach(([label, href, sameTab, secondary]) => {
           const el = document.createElement('a');
           el.href = href;
-          el.target = '_blank';
-          el.rel = 'noopener';
-          el.className = 'btn' + ((i === 1) !== isFirefox ? ' secondary' : '');
+          if (!sameTab) {
+            el.target = '_blank';
+            el.rel = 'noopener';
+          }
+          el.className = 'btn' + (secondary ? ' secondary' : '');
           el.textContent = label;
           stores.appendChild(el);
         });

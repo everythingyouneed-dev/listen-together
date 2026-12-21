@@ -6,7 +6,15 @@ export default defineConfig({
   // it holds the whole monorepo (packages/core, lockfile), not just this app.
   zip: {
     sourcesRoot: '../..',
-    excludeSources: ['pages/**', '.github/**', 'PLAN.txt', '**/.output/**', '**/.wxt/**', '**/node_modules/**'],
+    // The apps (apps/app, desktop, android) stay in as workspaces, so `npm ci`
+    // still matches the lockfile, but without their native projects and builds.
+    excludeSources: [
+      'pages/**', '.github/**', 'docs/**', '**/.output/**', '**/.wxt/**', '**/node_modules/**',
+      'apps/android/android/**', 'apps/desktop/release/**', 'apps/desktop/app/**', 'apps/desktop/dist/**',
+      'apps/desktop/build/**', 'apps/app/dist/**',
+      // Never local secrets (keys, credentials files next to the repo).
+      '**/*.jks', '**/*.keystore', '**/keystore.properties', '**/.env*', '!(package|package-lock).json',
+    ],
   },
   manifest: ({ browser }) => ({
     name: 'Listen Together',
@@ -18,6 +26,9 @@ export default defineConfig({
       'https://api.spotify.com/*',
       'https://accounts.spotify.com/*',
     ],
+    // Asked for only when the user links the extension with the desktop app on
+    // the same computer (lib/app-link.ts). Firefox (MV2) keeps it in optional_permissions.
+    ...(browser === 'firefox' ? { optional_permissions: ['http://127.0.0.1/*'] } : { optional_host_permissions: ['http://127.0.0.1/*'] }),
     ...(browser === 'firefox'
       ? {
           web_accessible_resources: [

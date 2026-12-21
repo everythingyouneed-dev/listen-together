@@ -9,7 +9,7 @@
 import { browser } from 'wxt/browser';
 import { toBg } from '@/lib/rpc';
 import { loadSettings, saveSettings } from '@/lib/settings';
-import { parseClientId, SPOTIFY_SETUP_KEY, type SpotifyInfo } from '@/lib/spotify-auth';
+import { APP_REDIRECT_URIS, parseClientId, SPOTIFY_SETUP_KEY, type SpotifyInfo } from '@/lib/spotify-auth';
 import { errorText, t } from '@/lib/i18n';
 
 const APP_NAME = 'Listen Together';
@@ -77,8 +77,31 @@ const nameField = () => fieldByLabel(/app name/i) ?? fieldByAttr(/app.?name|^\s*
 const descriptionField = () => fieldByLabel(/description/i) ?? fieldByAttr(/description/i);
 const redirectField = () => fieldByLabel(/redirect/i) ?? fieldByAttr(/redirect/i);
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Adds the redirect URIs the page does not list yet. False when there is no redirect field (not in edit mode). */
+async function addRedirects(uris: string[]): Promise<boolean> {
+  for (const uri of uris) {
+    if (document.body.textContent?.includes(uri)) continue;
+    const redirect = redirectField();
+    if (!redirect) return false;
+    setValue(redirect, uri);
+    // The dashboard keeps redirect URIs in a list: press its "Add" button.
+    await sleep(150);
+    let scope: HTMLElement | null = redirect.parentElement;
+    let add: HTMLButtonElement | undefined;
+    for (let i = 0; i < 4 && scope && !add; i++, scope = scope.parentElement) {
+      add = [...scope.querySelectorAll('button')].find((b) => /^\s*add\s*$/i.test(b.textContent ?? ''));
+    }
+    if (add) add.click();
+    else redirect.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    await sleep(300);
+  }
+  return true;
+}
+
 /** Fills in what it can find. Returns the parts it could not. */
-async function fillForm(redirectUri: string): Promise<string[]> {
+async function fillForm(redirectUris: string[]): Promise<string[]> {
   const missing: string[] = [];
   const name = nameField();
   if (name) setValue(name, APP_NAME);
@@ -87,22 +110,8 @@ async function fillForm(redirectUri: string): Promise<string[]> {
   if (desc) setValue(desc, APP_DESCRIPTION);
   else missing.push('description');
 
-  const redirect = redirectField();
-  const alreadyAdded = document.body.textContent?.includes(redirectUri);
-  if (alreadyAdded) {
-    // nothing to do
-  } else if (redirect) {
-    setValue(redirect, redirectUri);
-    // The dashboard keeps redirect URIs in a list: press its "Add" button.
-    await new Promise((r) => setTimeout(r, 150));
-    let scope: HTMLElement | null = redirect.parentElement;
-    let add: HTMLButtonElement | undefined;
-    for (let i = 0; i < 4 && scope && !add; i++, scope = scope.parentElement) {
-      add = [...scope.querySelectorAll('button')].find((b) => /^\s*add\s*$/i.test(b.textContent ?? ''));
-    }
-    if (add) add.click();
-    else redirect.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-  } else missing.push('redirect');
+  // The extension's own redirect URI, and the apps' (one Spotify app for everything).
+  if (!(await addRedirects(redirectUris))) missing.push('redirect');
 
   // "Which API/SDKs are you planning to use?" → Web API. The terms checkbox stays the user's.
   for (const label of document.querySelectorAll('label')) {
@@ -160,7 +169,7 @@ export default defineContentScript({
     function createPage() {
       const status = h('div', { class: 'muted' }, t('spHelperIntro'));
       const fill = button(t('spHelperFill'), async () => {
-        const missing = await fillForm(info!.redirectUri);
+        const missing = await fillForm([info!.redirectUri, ...APP_REDIRECT_URIS]);
         status.className = missing.length ? 'bad' : 'ok';
         status.textContent = missing.length ? t('spHelperPartial') : t('spHelperFilled');
       });
@@ -170,6 +179,7 @@ export default defineContentScript({
         copyRow(t('appName'), APP_NAME),
         copyRow(t('appDescription'), APP_DESCRIPTION),
         copyRow(t('redirectUri'), info!.redirectUri),
+        ...APP_REDIRECT_URIS.map((u) => copyRow(t('spHelperAppUris'), u)),
       );
       // Try right away once the form is there; the button stays for a retry.
       const start = Date.now();
@@ -202,7 +212,33 @@ export default defineContentScript({
       return h('div', { class: 'field' }, b, out);
     }
 
+    /**
+     * An existing app (made before the apps existed) may lack the apps' redirect
+     * URIs: offer to add them once the page lists the extension's own one.
+     */
+    function watchAppUris() {
+      const start = Date.now();
+      const timer = setInterval(() => {
+        if (dismissed || Date.now() - start > 20_000) return clearInterval(timer);
+        const text = document.body.textContent ?? '';
+        if (!text.includes(info!.redirectUri)) return;
+        clearInterval(timer);
+        const missing = APP_REDIRECT_URIS.filter((u) => !text.includes(u));
+        if (!missing.length) return;
+        const out = h('div', { class: 'muted' }, t('spHelperAppUris'));
+        const add = button(t('spHelperAddAppUris'), async () => {
+          const ok = await addRedirects(missing);
+          out.className = ok ? 'ok' : 'bad';
+          out.textContent = ok ? t('spHelperAppUrisAdded') : t('spHelperAppUrisEdit');
+        });
+        const extra = h('div', { class: 'field' }, out, add);
+        if (host.isConnected) box.append(extra);
+        else show(extra);
+      }, 1000);
+    }
+
     async function appPage(clientId: string) {
+      watchAppUris();
       const settings = await loadSettings();
       const setupAt = ((await browser.storage.local.get(SPOTIFY_SETUP_KEY))[SPOTIFY_SETUP_KEY] as number | undefined) ?? 0;
       const fresh = Date.now() - setupAt < SETUP_WINDOW_MS;

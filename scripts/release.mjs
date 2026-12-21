@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Usage: npm run release -- <patch|minor|major|x.y.z>
-// Raises the extension version, commits, tags vX.Y.Z and pushes. The tag
-// starts .github/workflows/release.yml, which builds and publishes.
+// Raises the version of the extension and the apps (they share one version),
+// commits, tags vX.Y.Z and pushes. The tag starts
+// .github/workflows/release.yml, which builds and publishes.
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -24,11 +25,19 @@ if (branch !== 'main') {
   process.exit(1);
 }
 
-run(`npm version ${bump} -w @lt/extension --no-git-tag-version`);
+const workspaces = ['extension', 'app', 'desktop', 'android'];
+run(`npm version ${bump} ${workspaces.map((w) => `-w @lt/${w}`).join(' ')} --no-git-tag-version`);
 const { version } = JSON.parse(readFileSync('apps/extension/package.json', 'utf8'));
+for (const w of workspaces) {
+  const v = JSON.parse(readFileSync(`apps/${w}/package.json`, 'utf8')).version;
+  if (v !== version) {
+    console.error(`apps/${w} is at ${v}, the extension at ${version}: give an explicit version (npm run release -- ${version}).`);
+    process.exit(1);
+  }
+}
 const tag = `v${version}`;
 
-run('git add apps/extension/package.json package-lock.json');
+run(`git add ${workspaces.map((w) => `apps/${w}/package.json`).join(' ')} package-lock.json`);
 run(`git commit -m "Release ${tag}"`);
 run(`git tag -a ${tag} -m ${tag}`);
 run('git push --follow-tags');

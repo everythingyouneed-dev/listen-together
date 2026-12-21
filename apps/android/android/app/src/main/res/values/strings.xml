@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Listen Together</string>
+    <string name="title_activity_main">Listen Together</string>
+    <string name="package_name">io.github.klaasvm.listentogether</string>
+    <string name="custom_url_scheme">io.github.klaasvm.listentogether</string>
+    <string name="jam_channel">Jam</string>
+    <string name="jam_running">Jam running</string>
+</resources>

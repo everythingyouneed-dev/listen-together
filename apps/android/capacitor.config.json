@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.klaasvm.listentogether",
+  "appName": "Listen Together",
+  "webDir": "../app/dist",
+  "android": {
+    "backgroundColor": "#0e0f13"
+  }
+}

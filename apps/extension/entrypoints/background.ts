@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { appLinkInfo, startAppLink, syncWithApp } from '@/lib/app-link';
 import { createEngineHost, type BgCall } from '@/lib/engine-host';
 import type { EngineView } from '@lt/core';
 import type { AnyMessage, BgRequest, EngineRequest, EngineSettings } from '@/lib/messages';
@@ -91,7 +92,11 @@ export default defineBackground(() => {
         return true;
       }
       case 'spotifyInfo':
+        // The desktop app may have logged in (or out) in the meantime.
+        await syncWithApp();
         return spotifyInfo();
+      case 'appLinkInfo':
+        return appLinkInfo();
       case 'spotifySetupStart':
         await browser.storage.local.set({ [SPOTIFY_SETUP_KEY]: Date.now() });
         await browser.tabs.create({ url: 'https://developer.spotify.com/dashboard/create', active: true });
@@ -115,6 +120,8 @@ export default defineBackground(() => {
   );
   }
   listen<BgRequest>('bg', (m, sender) => (m.type === 'myTabId' ? (sender.tab?.id ?? null) : handle(m)));
+  // Share the Spotify connection with the desktop app on this computer, when the user allowed that.
+  startAppLink();
 
   // Keep the engine's copy of the settings up to date.
   browser.storage.onChanged.addListener((changes, area) => {

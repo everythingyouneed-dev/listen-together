@@ -1,0 +1,188 @@
+# The apps (Windows, Linux, Android)
+
+Next to the browser extension there is an app for Windows, Linux and Android.
+It does the same as the extension: start or join a jam, play it on YouTube
+Music or Spotify, and keep going in the background. YouTube Music plays
+inside the app; Spotify plays in the user's own Spotify app, which the app
+controls.
+
+## How it works
+
+The extension controls music.youtube.com from inside a browser tab. The apps
+do the same, with the site in an embedded browser view instead of a tab:
+
+```
+apps/app        the app UI and logic, shared by desktop and Android (Vite + Svelte)
+apps/desktop    Windows and Linux: Electron
+apps/android    Android: Capacitor, plus a small native plugin (Java)
+```
+
+`apps/app` reuses the extension's code unchanged: the UI (`lib/ui`), the
+engine host, the background logic (`entrypoints/background.ts`), the Spotify
+Web API adapter and the YouTube Music page bridge (`lib/ytmusic-page.ts`). It replaces
+`wxt/browser` with a small shim (`apps/app/src/shim/browser.ts`):
+
+| extension API         | in the app                                            |
+| --------------------- | ----------------------------------------------------- |
+| `runtime` messages    | an in-page message bus (everything runs in one page)  |
+| `storage.local`       | `localStorage`                                         |
+| `identity` (login)    | a login window (desktop) or Custom Tab (Android)      |
+| `tabs`                | tab 1 = the embedded YouTube Music, tab 2 = the Spotify app (desktop Linux, over MPRIS) |
+
+`apps/app/src/players.ts` does what the extension's content scripts do:
+relay between the engine and the bridge in the player page.
+`dist/player.js` is the code that runs inside the YouTube Music site (the
+bridge), injected at document start.
+
+A change to the extension's shared code therefore also changes the apps.
+Run `npm run check` (it type-checks the apps against the extension code too).
+
+### Desktop (Electron)
+
+- One window: the jam on the left, YouTube Music on the right (narrow windows
+  show one at a time). YouTube Music is a `WebContentsView` with its own
+  persistent session, so the login sticks.
+- Plain Electron: nothing embedded needs DRM (Widevine).
+- Closing the window keeps the app running in the tray (a jam goes on).
+  Quit from the tray menu.
+- `listentogether://` links open the app (registered by the installer).
+- Sites get a regular Chrome user agent, otherwise Google's login refuses.
+
+### Android (Capacitor)
+
+- The app's own WebView runs the UI and the jam engine. YouTube Music is an
+  extra WebView laid over the app (tabs at the bottom: Jam, YouTube Music,
+  Spotify).
+- It loads the **desktop** site, with a desktop Chrome user agent and
+  matching client hints. That is the site the bridge is written for, it keeps
+  playing in the background, and Google's sign-in accepts it.
+- While a jam runs, a foreground service (with a notification) keeps the app
+  alive, with a wake lock and a Wi-Fi lock. The WebViews never tell their pages
+  they are hidden, so timers and playback keep running with the screen off.
+- Back button: goes back in the player, then to the jam, then sends the app to
+  the background (it does not close it).
+- `listentogether://join#…` links and https links to the join page open the
+  app. The https links are verified App Links: the repo
+  [klaasvm/klaasvm.github.io](https://github.com/klaasvm/klaasvm.github.io)
+  serves `/.well-known/assetlinks.json` with the release key's SHA-256
+  fingerprint. APKs signed with another key (debug builds) are not verified:
+  there the user allows the links under the app's "Open by default" settings.
+
+### Spotify
+
+Spotify is not embedded: the jam plays in the user's own Spotify app, and the
+Spotify tab only has an "Open Spotify" button and the Spotify settings.
+
+- **Linux:** the app controls the Spotify desktop app directly over MPRIS
+  (D-Bus, `apps/desktop/src/mpris.ts`): open a track, play, pause, seek, and
+  read what it plays. Any account works, free too. It poses as the extension's
+  Spotify page bridge (tab 2), so the engine needs no changes. Spotify's MPRIS
+  has no search: searching needs the Web API connection below.
+- **Windows and Android:** through the Spotify Web API, like the extension's
+  "Spotify app" mode. That needs Spotify Premium and a connection in Settings
+  (a developer app's Client ID). Without Premium the user can still listen
+  along on YouTube Music.
+
+The redirect URI to add to the Spotify developer app differs per platform and
+is shown in Settings:
+
+- desktop: `http://127.0.0.1:43821/spotify` (the login window catches it before it loads)
+- Android: `listentogether://spotify`
+
+The extension's dashboard helper (developer.spotify.com) adds these two next
+to the extension's own redirect URI when it creates the Spotify app, and
+offers to add them to an existing one. One Spotify app then works everywhere.
+
+#### Shared with the extension (desktop)
+
+The extension and the desktop app on the same computer share the Spotify
+connection (Client ID and login), in both directions: log in on one side and
+the other is logged in too, log out and both are.
+
+- The desktop app runs a small server on `127.0.0.1:43821`
+  (`linkServer()` in `apps/desktop/src/main.ts`). `GET /lt/spotify` returns
+  the app's connection, `POST /lt/spotify` hands it the extension's.
+- It only answers browser extensions: the `Origin` must be a
+  `chrome-extension://` or `moz-extension://` origin (or absent), and the
+  request must carry `X-Listen-Together: 1`. A web page can only add that
+  header after a CORS preflight, which the server refuses for web origins.
+  The `Host` must be `127.0.0.1:43821` (no DNS rebinding).
+- The extension needs the optional permission for `http://127.0.0.1/*`. The
+  user grants it once with "Link with the app" in the extension's Settings.
+  The extension then pulls and pushes (`apps/extension/lib/app-link.ts`): at
+  startup, when its own connection changes, when Settings opens, before it
+  refreshes a token, and every minute while its background runs.
+- The side that changed last on purpose wins (`spotifySyncAt`: login, logout,
+  a new Client ID, a token refresh). A refresh that fails does not count, so
+  a stale token on one side never logs the other side out.
+- Android has no browser extension: nothing is shared there.
+
+## Develop
+
+```bash
+npm install
+npm run desktop            # build and start the desktop app
+npm run dev:app            # the app UI in a browser (no players), for UI work
+npm run android            # build the web part and copy it into the Android project
+npm run android:apk        # release APK (signed with the debug key without a key, see below)
+npm run open -w @lt/android  # open the project in Android Studio
+```
+
+Debugging: in the app's DevTools (desktop: start Electron with
+`--remote-debugging-port=9222`; Android: `chrome://inspect`), run
+`localStorage['lt-debug'] = '1'` and reload. `window.__lt.toEngine(...)` and
+`window.__lt.toBg(...)` then talk to the engine like the UI does.
+
+Desktop with a separate profile: `LT_USER_DATA=/tmp/lt npm run desktop`.
+
+## Build and release
+
+`npm run release` raises the version of the extension and the apps together
+(they share one version). The Release workflow then also builds:
+
+- Windows: `Listen-Together-<version>-win-x64.exe` (NSIS installer)
+- Linux: `.AppImage` and `.deb`
+- Android: `Listen-Together-<version>-android.apk`
+
+and adds them to the GitHub Release.
+
+### Android signing key (once)
+
+Android only installs updates signed with the same key. The release key
+exists (made on 2026-12-21, kept outside the repo by the maintainer, with a
+backup) and is in the repo's secrets. Its SHA-256 fingerprint is also in
+`assetlinks.json` (see App Links above): a new key would need a new
+fingerprint there, and could not update installed apps.
+
+How it was made (openssl, a PKCS12 keystore; `keytool -genkeypair` works too):
+
+```bash
+openssl req -x509 -newkey rsa:4096 -sha256 -days 10000 -nodes -subj "/CN=Listen Together" -keyout key.pem -out cert.pem
+openssl pkcs12 -export -inkey key.pem -in cert.pem -name listen-together -out release.jks
+base64 -w0 release.jks   # the value for ANDROID_KEYSTORE_BASE64
+```
+
+Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Without them the workflow signs
+with a throwaway debug key (fine for testing, but such an APK cannot be
+updated by a properly signed one later).
+
+Locally, put the same four values (with `ANDROID_KEYSTORE_FILE` as a path
+instead of the base64) in `apps/android/android/keystore.properties`. That
+file is ignored by git.
+
+### Windows notes
+
+- The installer is not code-signed, so SmartScreen warns on first start
+  ("More info" → "Run anyway"). A code-signing certificate fixes that.
+
+## Known limits
+
+- YouTube Music has no official API: like the extension, the apps depend on
+  the site's internals.
+- Spotify on Windows and Android needs Premium (the Web API only controls
+  Premium accounts). On Linux a free account works through MPRIS.
+- Google may still refuse sign-in in an embedded browser at some point. The
+  apps present themselves as desktop Chrome to avoid that.
+- On Android the desktop YouTube Music site is laid out for a phone-width
+  screen; it works, but it is not Google's mobile design.

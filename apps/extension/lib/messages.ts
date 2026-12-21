@@ -63,6 +63,7 @@ export type BgRequest =
   | { to: 'bg'; type: 'spotifyLogin' }
   | { to: 'bg'; type: 'spotifyLogout' }
   | { to: 'bg'; type: 'spotifyInfo' }
+  | { to: 'bg'; type: 'appLinkInfo' }
   | { to: 'bg'; type: 'openSpotify'; trackId?: string }
   /** Opens the Spotify dashboard and remembers that the user is setting up an app for us. */
   | { to: 'bg'; type: 'spotifySetupStart' }

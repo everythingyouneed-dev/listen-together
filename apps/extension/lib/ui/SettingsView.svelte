@@ -3,6 +3,7 @@
   import { browser } from 'wxt/browser';
   import type { Settings } from '@/lib/messages';
   import { toBg } from '@/lib/rpc';
+  import { APP_LINK_ORIGIN, type AppLinkInfo } from '@/lib/app-link';
   import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
   import { parseClientId, SPOTIFY_TOKEN_KEY, type SpotifyInfo } from '@/lib/spotify-auth';
   import { errorText, t } from '@/lib/i18n';
@@ -14,9 +15,20 @@
   let idError = $state('');
   let busy = $state(false);
   let copied = $state(false);
+  let link = $state<AppLinkInfo | null>(null);
+  let linkDenied = $state(false);
 
   async function refresh() {
     info = (await toBg<SpotifyInfo>({ type: 'spotifyInfo' })) ?? null;
+    link = (await toBg<AppLinkInfo>({ type: 'appLinkInfo' })) ?? null;
+  }
+
+  /** Extension only: the permission to talk to the desktop app on 127.0.0.1 (see lib/app-link.ts). */
+  async function linkApp() {
+    // First thing in the click: Firefox only shows the prompt during a user action.
+    const ok = await browser.permissions.request({ origins: [APP_LINK_ORIGIN] }).catch(() => false);
+    linkDenied = !ok;
+    await refresh();
   }
 
   onMount(() => {
@@ -129,6 +141,21 @@
     <p style="margin:6px 0 0">{t('spOthers')}</p>
   </details>
 </div>
+
+{#if link?.supported}
+  <div class="card col">
+    <h2>{t('appLinkTitle')}</h2>
+    {#if !link.permitted}
+      <p class="small muted" style="margin:0">{t('appLinkHint')}</p>
+      <button onclick={linkApp}>{t('appLinkButton')}</button>
+      {#if linkDenied}<span class="small" style="color:var(--warn)">{t('appLinkDenied')}</span>{/if}
+    {:else if link.reachable}
+      <div class="row"><span class="dot" style="background:var(--ok)"></span><span class="small grow">{t('appLinkOn')}</span></div>
+    {:else}
+      <span class="small muted">{t('appLinkWaiting')}</span>
+    {/if}
+  </div>
+{/if}
 
 <div class="card col">
   <h2>{t('ytmusic')}</h2>

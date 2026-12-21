@@ -15,6 +15,8 @@ https://klaasvm.github.io/listen-together/#k7Qp2xVfL9mWz3RtYb8NcA
 
 - **Chrome / Edge:** [Chrome Web Store](https://chromewebstore.google.com/detail/listen-together/aaoockkaidbicgdceckfmpapdjpmaeik)
 - **Firefox:** [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/listen-together/)
+- **Windows, Linux, Android app:** [latest release](https://github.com/klaasvm/listen-together/releases/latest)
+  (`.exe`, `.AppImage` / `.deb`, `.apk`). The app has YouTube Music built in, controls your own Spotify app, and keeps the jam going in the background. Link it with the extension (Settings) and your Spotify connection is shared between both. See [docs/apps.md](docs/apps.md).
 
 See [PLAN.txt](PLAN.txt) for the roadmap and [docs/protocol.md](docs/protocol.md) for the protocol.
 
@@ -23,6 +25,9 @@ See [PLAN.txt](PLAN.txt) for the roadmap and [docs/protocol.md](docs/protocol.md
 ```
 packages/core      shared TypeScript: link/crypto, Nostr signaling, WebRTC, jam state, sync engine, matching
 apps/extension     browser extension (Chrome, Edge, Firefox) built with WXT + Svelte
+apps/app           the app UI, shared by desktop and Android (reuses the extension's code)
+apps/desktop       Windows and Linux app (Electron)
+apps/android       Android app (Capacitor)
 pages/             the GitHub Pages join page (it only hands the link to the extension)
 docs/              protocol spec
 ```
@@ -37,6 +42,8 @@ npm run check         # type checking
 npm run dev           # extension dev mode (Chrome, auto-reload)
 npm run dev:firefox
 npm run build         # production builds -> apps/extension/.output/
+npm run desktop       # build and start the desktop app
+npm run android:apk   # Android APK (see docs/apps.md)
 ```
 
 ### Loading the extension by hand

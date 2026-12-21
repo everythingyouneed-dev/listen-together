@@ -3,7 +3,8 @@ name: Release
 # Push a tag like v0.2.0 (see docs/releasing.md) and this workflow:
 #   1. tests and builds the extension for Chrome, Firefox and Edge,
 #   2. makes a GitHub Release with the zips,
-#   3. uploads the new version to every store whose secrets are set.
+#   3. uploads the new version to every store whose secrets are set,
+#   4. builds the apps (Windows, Linux, Android) and adds them to the Release.
 # Stores without secrets are skipped, so you can add them one at a time.
 
 on:
@@ -98,3 +99,79 @@ jobs:
           [ "$DRY_RUN" = true ] || unset DRY_RUN
           echo "Stores: ${enabled[*]}"
           npx wxt submit
+
+  desktop:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run dist -w @lt/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.exe
+      - name: Add to the GitHub Release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.exe --clobber
+
+  android:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      # Release signing key (see docs/apps.md). Without it the APK is signed with a throwaway debug key.
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: the APK is signed with a debug key and cannot update a release-signed install."
+          fi
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          npm run apk -w @lt/android
+          version=$(node -p "require('./apps/android/package.json').version")
+          mkdir -p out
+          cp apps/android/android/app/build/outputs/apk/release/app-release.apk "out/Listen-Together-$version-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*.apk
+      - name: Add to the GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" out/*.apk --clobber

@@ -760,8 +760,10 @@ export class JamEngine {
     const tolerance = p.playing ? SEEK_TOLERANCE_MS : 3000;
     if (Math.abs(actual - expected) > tolerance && (!p.track.durationMs || p.track.durationMs - expected > 2000)) {
       // The host's player is the reference: when it drifts (buffering), move
-      // the jam to it instead of yanking the music back and forth.
-      if (this.role === 'host') this.applyAsHost(this.myId, { type: 'seek', positionMs: actual });
+      // the jam to it instead of yanking the music back and forth. Unless the
+      // jam itself moved after the player's last report (someone seeked): then
+      // the player has to follow.
+      if (this.role === 'host' && r.at > p.updatedAt) this.applyAsHost(this.myId, { type: 'seek', positionMs: actual });
       else await this.cmd(() => a.seek(expected));
     }
   }
