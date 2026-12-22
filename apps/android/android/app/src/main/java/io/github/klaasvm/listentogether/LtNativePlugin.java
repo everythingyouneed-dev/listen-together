@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
-import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -23,7 +22,6 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 import androidx.webkit.UserAgentMetadata;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
@@ -34,13 +32,6 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -65,9 +56,7 @@ import java.util.regex.Pattern;
  *
  * setJamActive starts or stops JamService (the foreground service).
  *
- * installUpdate downloads the APK of a newer GitHub Release and opens
- * Android's installer with it. Android only installs it over this app when it
- * is signed with the same key.
+ * openManager opens the EYN App Manager, which installs new versions of this app.
  */
 @CapacitorPlugin(name = "LtNative")
 public class LtNativePlugin extends Plugin {
@@ -416,92 +405,26 @@ public class LtNativePlugin extends Plugin {
 
     // ------------------------------------------------------------ updates
 
-    private static final String RELEASE_DOWNLOADS = "https://github.com/klaasvm/listen-together/releases/download/";
-
     @PluginMethod
-    public void installUpdate(PluginCall call) {
-        String url = call.getString("url", "");
-        if (url == null || !url.startsWith(RELEASE_DOWNLOADS) || !url.endsWith(".apk")) {
-            call.reject("Not a Listen Together release");
-            return;
-        }
-        Activity activity = getActivity();
-        // Android 8+: the user allows installing apps from this app once ("Install unknown apps").
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.getPackageManager().canRequestPackageInstalls()) {
-            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
-            JSObject res = new JSObject();
-            res.put("status", "permission");
-            call.resolve(res);
-            return;
-        }
-        new Thread(() -> {
-            try {
-                File dir = new File(getContext().getCacheDir(), "updates");
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no cache dir");
-                File apk = new File(dir, "update.apk");
-                download(url, apk);
-                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".updates", apk);
-                Intent install = new Intent(Intent.ACTION_VIEW);
-                install.setDataAndType(uri, "application/vnd.android.package-archive");
-                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                activity.runOnUiThread(() -> {
-                    try {
-                        activity.startActivity(install);
-                        JSObject res = new JSObject();
-                        res.put("status", "installing");
-                        call.resolve(res);
-                    } catch (ActivityNotFoundException e) {
-                        call.reject("No installer");
-                    }
-                });
-            } catch (Exception e) {
-                call.reject("Update download failed: " + e.getMessage());
-            }
-        }).start();
+    public void device(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(res);
     }
 
-    /** Downloads `url` to `out`, following GitHub's redirect to its download host, and reports progress. */
-    private void download(String url, File out) throws IOException {
-        HttpURLConnection conn = null;
-        for (int hops = 0; ; hops++) {
-            if (hops > 5) throw new IOException("too many redirects");
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
-            int code = conn.getResponseCode();
-            if (code >= 300 && code < 400) {
-                String location = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (location == null || !location.startsWith("https://")) throw new IOException("bad redirect");
-                url = location;
-                continue;
+    /** Opens this app's page in the EYN App Manager. Not installed: the page to get it. */
+    @PluginMethod
+    public void openManager(PluginCall call) {
+        try {
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("eyn-apps://listen-together")).setPackage("dev.everythingyouneed.manager"));
+            call.resolve();
+        } catch (ActivityNotFoundException none) {
+            try {
+                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://everythingyouneed.dev/app/")));
+                call.resolve();
+            } catch (ActivityNotFoundException e) {
+                call.reject("No browser");
             }
-            if (code != 200) {
-                conn.disconnect();
-                throw new IOException("HTTP " + code);
-            }
-            break;
-        }
-        long total = conn.getContentLengthLong();
-        long done = 0;
-        long lastReport = 0;
-        try (InputStream in = conn.getInputStream(); OutputStream os = new FileOutputStream(out)) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                os.write(buf, 0, n);
-                done += n;
-                long now = System.currentTimeMillis();
-                if (total > 0 && now - lastReport > 250) {
-                    lastReport = now;
-                    JSObject p = new JSObject();
-                    p.put("progress", (double) done / total);
-                    notifyListeners("updateProgress", p);
-                }
-            }
-        } finally {
-            conn.disconnect();
         }
     }
 

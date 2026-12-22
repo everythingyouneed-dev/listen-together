@@ -49,3 +49,8 @@ body { overflow: hidden; }
 /* A newer version of the app (Shell.svelte). */
 .shell .update { display: flex; gap: 8px; align-items: center; margin: 10px 12px 0; padding: 8px 10px;
   border: 1px solid var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* A required update */
+.shell .must { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px;
+  padding: 24px max(24px, calc(50vw - 200px)); background: var(--bg); }
+.shell .must strong { font-size: 24px; line-height: 1.2; }
+.shell .must p { margin: 0; }

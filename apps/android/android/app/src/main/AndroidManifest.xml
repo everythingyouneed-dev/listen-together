@@ -46,22 +46,13 @@
             android:name=".JamService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
-
-        <!-- App updates: shares the downloaded APK with Android's installer (LtNativePlugin.installUpdate). -->
-        <provider
-            android:name=".UpdateFileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/update_paths" />
-        </provider>
     </application>
 
     <!-- "Open Spotify" starts the Spotify app (Android 11+ only shows apps the app declares). -->
     <queries>
         <package android:name="com.spotify.music" />
+        <!-- Updates -->
+        <package android:name="dev.everythingyouneed.manager" />
     </queries>
 
     <!-- Permissions -->
@@ -73,6 +64,4 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- App updates: open Android's installer with a newer version of this app. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

@@ -28,6 +28,9 @@
   let toast = $state('');
   let update = $state<AppUpdate | null>(null);
   let hiddenUpdate = $state('');
+  let jam = $state(false);
+  /** The app stays shut until it is updated, but never in the middle of a jam. */
+  const blocked = $derived(!!update?.required && !jam);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const current = $derived<PlayerKind | null>(wide ? side : tab === 'jam' ? null : tab);
@@ -35,7 +38,7 @@
   const shown = $derived<PlayerKind | null>(current === 'yt' && open.includes('yt') ? 'yt' : null);
 
   function layout() {
-    if (!shown || !area) return n.setLayout(null, null);
+    if (!shown || !area || blocked) return n.setLayout(null, null);
     const r = area.getBoundingClientRect();
     n.setLayout(shown, { x: r.left, y: r.top, width: r.width, height: r.height });
   }
@@ -44,6 +47,7 @@
     void shown;
     void wide;
     void area;
+    void blocked;
     requestAnimationFrame(layout);
   });
 
@@ -61,7 +65,8 @@
   }
 
   function back() {
-    if (!wide && tab !== 'jam') {
+    if (blocked) n.minimize();
+    else if (!wide && tab !== 'jam') {
       void n.playerBack(tab).then((went) => {
         if (!went) tab = 'jam';
       });
@@ -71,6 +76,7 @@
   onMount(() => {
     const onOpen = (s: ReadonlySet<PlayerKind>) => (open = [...s]);
     const onShow = (k: PlayerKind) => select(k);
+    const onJam = (active: boolean) => (jam = active);
     const onToast = (text: string) => {
       toast = text;
       clearTimeout(toastTimer);
@@ -79,6 +85,7 @@
     playerEvents.onOpen.add(onOpen);
     playerEvents.onShow.add(onShow);
     playerEvents.onToast.add(onToast);
+    playerEvents.onJam.add(onJam);
 
     const ro = new ResizeObserver(() => layout());
     if (area) ro.observe(area);
@@ -88,7 +95,7 @@
     n.onBack(back);
     n.onDeepLink((url) => {
       const secret = parseLink(url);
-      if (!secret) return;
+      if (!secret || blocked) return;
       select('jam');
       void toBg({ type: 'join', secret });
     });
@@ -97,6 +104,7 @@
       playerEvents.onOpen.delete(onOpen);
       playerEvents.onShow.delete(onShow);
       playerEvents.onToast.delete(onToast);
+      playerEvents.onJam.delete(onJam);
       ro.disconnect();
       window.removeEventListener('resize', layout);
     };
@@ -107,7 +115,6 @@
   const updateText = (u: AppUpdate) => {
     if (u.state === 'downloading') return at('updDownloading') + (u.progress ? ` ${Math.round(u.progress * 100)}%` : '');
     if (u.state === 'ready') return at('updReady').replace('{v}', u.version);
-    if (u.state === 'permission') return at('updPermission');
     if (u.state === 'failed') return at('updFailed');
     return at('updAvailable').replace('{v}', u.version);
   };
@@ -178,5 +185,12 @@
     </nav>
   {/if}
 
+  {#if blocked && update}
+    <div class="must" role="alertdialog" aria-modal="true" aria-labelledby="must">
+      <strong id="must">{at('updRequired')}</strong>
+      <p class="muted">{at('updRequiredText').replace('{v}', update.version)}</p>
+      <button class="primary" onclick={() => n.installUpdate?.()}>{at('updOpen')}</button>
+    </div>
+  {/if}
   {#if toast}<div class="toast">{toast}</div>{/if}
 </div>

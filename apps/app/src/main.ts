@@ -4,7 +4,7 @@ import type { EngineView } from '@lt/core';
 import type { UiMessage } from '@/lib/messages';
 import background from '@/entrypoints/background';
 import { loadNative } from './native';
-import { onEngineView, restorePlayers, startPlayers } from './players';
+import { onEngineView, playerEvents, restorePlayers, startPlayers } from './players';
 import { loadSettings } from '@/lib/settings';
 import { applySpotifyShare, readSpotifyShare } from '@/lib/spotify-auth';
 import { browser } from './shim/browser';
@@ -41,6 +41,7 @@ async function boot() {
     onEngineView(m.view);
     const active = m.view.phase !== 'idle' && m.view.phase !== 'ended';
     const text = active ? jamText(m.view) : '';
+    if (active !== lastActive) playerEvents.onJam.forEach((cb) => cb(active));
     if (active !== lastActive || text !== lastText) {
       lastActive = active;
       lastText = text;

@@ -16,11 +16,13 @@ const en = {
   updAvailable: 'Version {v} is available.',
   updDownloading: 'Downloading the update…',
   updReady: 'Version {v} is ready.',
-  updPermission: 'Allow "Install unknown apps" for Listen Together, then tap Update again.',
   updFailed: 'The update did not work.',
   updInstall: 'Update',
   updRestart: 'Restart',
   updRetry: 'Try again',
+  updRequired: 'Required update',
+  updRequiredText: 'You need version {v} to go on. You stay logged in.',
+  updOpen: 'Open the App Manager',
 };
 type Dict = typeof en;
 const nl: Dict = {
@@ -40,11 +42,13 @@ const nl: Dict = {
   updAvailable: 'Versie {v} is beschikbaar.',
   updDownloading: 'Update downloaden…',
   updReady: 'Versie {v} staat klaar.',
-  updPermission: 'Sta "Onbekende apps installeren" toe voor Listen Together en tik dan opnieuw op Updaten.',
   updFailed: 'De update is mislukt.',
   updInstall: 'Updaten',
   updRestart: 'Herstarten',
   updRetry: 'Opnieuw',
+  updRequired: 'Verplichte update',
+  updRequiredText: 'Versie {v} is nodig om verder te gaan. Je blijft ingelogd.',
+  updOpen: 'Open de App Manager',
 };
 const dict = navigator.language.toLowerCase().startsWith('nl') ? nl : en;
 export const at = (k: keyof Dict) => dict[k];

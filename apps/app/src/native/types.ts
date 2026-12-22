@@ -34,14 +34,15 @@ export interface Rect {
 export interface AppUpdate {
   version: string;
   /**
-   * available: can be downloaded (Android, on request).
+   * available: the EYN App Manager has it (Android).
    * downloading: on its way (progress 0..1 when known).
    * ready: downloaded; installUpdate() restarts into it (desktop).
-   * permission: Android wants the user to allow installing apps from this app first.
    * failed: the download or install did not work; installUpdate() tries again.
    */
-  state: 'available' | 'downloading' | 'ready' | 'permission' | 'failed';
+  state: 'available' | 'downloading' | 'ready' | 'failed';
   progress?: number;
+  /** Android: this version has to be installed before the app can be used again. */
+  required?: boolean;
 }
 
 export interface Native {
@@ -83,8 +84,8 @@ export interface Native {
    * connection ('get') or hands over its own ('put'). See the extension's lib/app-link.ts.
    */
   onShareRequest?(handler: (op: 'get' | 'put', body?: unknown) => Promise<unknown>): void;
-  /** Updates of the app itself (desktop: electron-updater; Android: the GitHub release's APK). */
-  onUpdate?(cb: (update: AppUpdate) => void): void;
-  /** Desktop: restart into the downloaded version. Android: download the new APK and hand it to Android's installer. */
+  /** Updates of the app itself (desktop: electron-updater; Android: the EYN App Manager). null: there is no update after all. */
+  onUpdate?(cb: (update: AppUpdate | null) => void): void;
+  /** Desktop: restart into the downloaded version. Android: open the EYN App Manager. */
   installUpdate?(): void;
 }

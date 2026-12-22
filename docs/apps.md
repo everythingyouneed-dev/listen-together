@@ -161,11 +161,12 @@ and adds them to the GitHub Release.
   remove them from a release. Test against a local server:
   `LT_UPDATE_URL=http://127.0.0.1:8765/ ./Listen-Together-….AppImage`, with a
   newer build's `latest-linux.yml` and AppImage served there.
-- **Android:** the app asks the GitHub API for the latest release (at start,
-  on resume, every 6 hours). With a newer `-android.apk` it offers
-  "Update"; `LtNativePlugin.installUpdate` downloads it and opens Android's
-  installer (first time: the user allows "Install unknown apps" for the app).
-  Android only installs it when it is signed with the same key.
+- **Android:** the app does not install anything itself. It reads the catalog of
+  the [EYN App Manager](https://github.com/klaasvm/eyn-app-manager) (at start, on
+  resume, every 6 hours), tells that there is a newer version, and "Update" opens
+  the App Manager (`LtNativePlugin.openManager`). A release here reaches Android
+  users only after it is published there. A version can be marked as required:
+  then the app stays shut for older versions, but never in the middle of a jam.
 
 ### Google sign-in on Android
 

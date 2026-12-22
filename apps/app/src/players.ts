@@ -36,6 +36,8 @@ export const playerEvents = {
   /** Something asked to show a player (e.g. "Open YouTube Music" in the jam). */
   onShow: new Set<(kind: PlayerKind) => void>(),
   onToast: new Set<(text: string) => void>(),
+  /** A jam started or ended. */
+  onJam: new Set<(active: boolean) => void>(),
 };
 
 const open = new Set<PlayerKind>();
