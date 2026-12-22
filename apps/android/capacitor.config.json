@@ -1,5 +1,5 @@
 {
-  "appId": "io.github.klaasvm.listentogether",
+  "appId": "dev.everythingyouneed.listentogether",
   "appName": "Listen Together",
   "webDir": "../app/dist",
   "android": {

@@ -6,8 +6,10 @@ The reference implementation is in [packages/core](../packages/core/src).
 ## 1. Link and keys
 
 ```
-https://klaasvm.github.io/listen-together/#<secret>
+https://everythingyouneed.dev/tools/listen-together/join/#<secret>
 ```
+
+Versions before 0.1.5 make links to `https://klaasvm.github.io/listen-together/#<secret>`. Only the part after the `#` counts, so both work everywhere.
 
 - `secret`: 16 random bytes, base64url without padding (22 characters). It lives in the URL fragment, so browsers never send it to a server.
 - The keys come from HKDF-SHA256 with input key = `secret` bytes and salt = UTF-8 `listen-together/v1`:

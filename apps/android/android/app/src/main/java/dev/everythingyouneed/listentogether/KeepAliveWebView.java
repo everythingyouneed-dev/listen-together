@@ -1,4 +1,4 @@
-package io.github.klaasvm.listentogether;
+package dev.everythingyouneed.listentogether;
 
 import android.content.Context;
 import android.util.AttributeSet;

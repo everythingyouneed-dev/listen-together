@@ -1,7 +1,7 @@
 {
   "name": "@lt/desktop",
   "productName": "Listen Together",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "MIT",
   "description": "Jam together across Spotify and YouTube Music. Peer-to-peer, no account, no server.",
@@ -23,7 +23,7 @@
     "typescript": "^5.9.0"
   },
   "build": {
-    "appId": "io.github.klaasvm.listentogether",
+    "appId": "dev.everythingyouneed.listentogether",
     "productName": "Listen Together",
     "artifactName": "Listen-Together-${version}-${os}-${arch}.${ext}",
     "electronVersion": "45.8.2",
@@ -70,6 +70,7 @@
       ]
     },
     "nsis": {
+      "guid": "68a6d9d1-d262-5847-ae9d-f19e2981a4d9",
       "oneClick": true,
       "perMachine": false
     }

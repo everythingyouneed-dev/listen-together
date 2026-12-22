@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="#0e0f13">
 
-    <io.github.klaasvm.listentogether.KeepAliveWebView
+    <dev.everythingyouneed.listentogether.KeepAliveWebView
         android:id="@+id/webview"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />

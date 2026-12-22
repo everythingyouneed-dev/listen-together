@@ -32,7 +32,7 @@ const LtNative = registerPlugin<LtNativePlugin>('LtNative');
 
 const REDIRECT = 'listentogether://spotify';
 const CATALOG = 'https://raw.githubusercontent.com/everythingyouneed-dev/eyn-app-manager/main/catalog/catalog.json';
-const PACKAGE = 'io.github.klaasvm.listentogether';
+const PACKAGE = 'dev.everythingyouneed.listentogether';
 const REQUIRED_KEY = 'lt-required-update';
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 

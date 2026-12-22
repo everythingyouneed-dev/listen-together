@@ -4,7 +4,7 @@ Jam with friends across **Spotify** and **YouTube Music**, in sync, peer-to-peer
 No account and no server: the jam lives in a short, encrypted link.
 
 ```
-https://klaasvm.github.io/listen-together/#k7Qp2xVfL9mWz3RtYb8NcA
+https://everythingyouneed.dev/tools/listen-together/join/#k7Qp2xVfL9mWz3RtYb8NcA
 ```
 
 - Mixed jams: the host can play on Spotify while a guest listens along on YouTube Music.
@@ -28,7 +28,7 @@ apps/extension     browser extension (Chrome, Edge, Firefox) built with WXT + Sv
 apps/app           the app UI, shared by desktop and Android (reuses the extension's code)
 apps/desktop       Windows and Linux app (Electron)
 apps/android       Android app (Capacitor)
-pages/             the GitHub Pages join page (it only hands the link to the extension)
+pages/             GitHub Pages: privacy policy, downloads and the join page of versions before 0.1.5
 docs/              protocol spec
 ```
 

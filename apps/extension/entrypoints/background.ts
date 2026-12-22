@@ -1,7 +1,8 @@
 import { browser } from 'wxt/browser';
 import { appLinkInfo, startAppLink, syncWithApp } from '@/lib/app-link';
 import { createEngineHost, type BgCall } from '@/lib/engine-host';
-import type { EngineView } from '@lt/core';
+import { joinView } from '@/lib/join-view';
+import { isValidSecret, type EngineView } from '@lt/core';
 import type { AnyMessage, BgRequest, EngineRequest, EngineSettings } from '@/lib/messages';
 import { listen, send } from '@/lib/rpc';
 import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
@@ -120,6 +121,22 @@ export default defineBackground(() => {
   );
   }
   listen<BgRequest>('bg', (m, sender) => (m.type === 'myTabId' ? (sender.tab?.id ?? null) : handle(m)));
+
+  // The join page on everythingyouneed.dev (Chrome and Edge; Firefox uses join.content.ts).
+  browser.runtime.onMessageExternal?.addListener((msg: unknown, sender, sendResponse) => {
+    const url = new URL(sender.url ?? 'about:blank');
+    if (url.origin !== 'https://everythingyouneed.dev' || !/^(\/[a-z]{2})?\/tools\/listen-together\/join\//.test(url.pathname)) return false;
+    const m = msg as { type?: string; secret?: string } | null;
+    if (m?.type === 'join' && typeof m.secret === 'string' && isValidSecret(m.secret)) {
+      void engineCall({ to: 'engine', type: 'join', secret: m.secret }).then(() => sendResponse(true));
+      return true;
+    }
+    if (m?.type === 'view') {
+      void engineCall<EngineView>({ to: 'engine', type: 'getView' }).then((v) => sendResponse(v && joinView(v)));
+      return true;
+    }
+    return false;
+  });
   // Share the Spotify connection with the desktop app on this computer, when the user allowed that.
   startAppLink();
 

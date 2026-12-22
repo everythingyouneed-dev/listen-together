@@ -55,7 +55,7 @@ Listen to music in sync with friends on Spotify and YouTube Music: the extension
 | `storage` | Saves the user's display name, settings and (optionally) their Spotify login on the device. |
 | `identity` | Optional: lets the user log in to their own Spotify developer app (chrome.identity.launchWebAuthFlow) to control Spotify on other devices. |
 | `offscreen` | Manifest V3 service workers cannot use WebRTC. An offscreen document holds the peer-to-peer connection of the jam while it runs. |
-| Host permissions | `music.youtube.com` and `open.spotify.com`: read what is playing and control the player in the user's own tab, and show the jam panel there. `api.spotify.com`: search songs and control Spotify playback. `accounts.spotify.com`: the optional Spotify login. Content scripts on `klaasvm.github.io/listen-together` (the join page hands the jam link to the extension) and `developer.spotify.com` (fills in the form when the user creates their Spotify app). |
+| Host permissions | `music.youtube.com` and `open.spotify.com`: read what is playing and control the player in the user's own tab, and show the jam panel there. `api.spotify.com`: search songs and control Spotify playback. `accounts.spotify.com`: the optional Spotify login. Content scripts on `klaasvm.github.io/listen-together` (the join page of versions before 0.1.5 hands the jam link to the extension; the new join page on `everythingyouneed.dev` uses `externally_connectable`) and `developer.spotify.com` (fills in the form when the user creates their Spotify app). |
 
 **Remote code:** No, I am not using remote code. (All code ships in the package.)
 
@@ -67,7 +67,7 @@ Listen to music in sync with friends on Spotify and YouTube Music: the extension
 
 and certify all three statements (not sold, not used for unrelated purposes, not used for creditworthiness).
 
-**Privacy policy URL:** `https://klaasvm.github.io/listen-together/privacy.html`
+**Privacy policy URL:** `https://everythingyouneed-dev.github.io/listen-together/privacy.html`
 (source: [pages/privacy.html](../pages/privacy.html))
 
 ## Distribution tab

@@ -62,10 +62,12 @@ Run `npm run check` (it type-checks the apps against the extension code too).
 - Back button: goes back in the player, then to the jam, then sends the app to
   the background (it does not close it).
 - `listentogether://join#…` links and https links to the join page open the
-  app. The https links are not verified App Links (that would need
-  `/.well-known/assetlinks.json` at the root of `klaasvm.github.io`), so by default they open in the browser, where
-  the join page's "open in the app" button hands them to the app. Users can
-  let the app open them directly under the app's "Open by default" settings.
+  app. The https links are verified App Links: Android checks
+  `https://everythingyouneed.dev/.well-known/assetlinks.json` (in the
+  everythingyouneed repo), which holds the app id and the certificate of the
+  release key. Elsewhere the join page's "open in the app" button does it.
+- Up to 0.1.4 the app id was `io.github.klaasvm.listentogether`. Android sees
+  `dev.everythingyouneed.listentogether` as another app: remove the old one.
 
 ### Spotify
 

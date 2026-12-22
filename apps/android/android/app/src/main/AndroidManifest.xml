@@ -30,14 +30,13 @@
                 <data android:scheme="listentogether" />
             </intent-filter>
 
-            <!-- The join page. Not verified App Links (that needs assetlinks.json at the domain root,
-                 outside this repo): the join page has an "open in the app" button, and users can let
-                 the app open these links itself under the app's "Open by default" settings. -->
-            <intent-filter>
+            <!-- Jam links open right in the app. Android checks that they are ours with
+                 https://everythingyouneed.dev/.well-known/assetlinks.json (in the everythingyouneed repo). -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="klaasvm.github.io" android:pathPrefix="/listen-together" />
+                <data android:scheme="https" android:host="everythingyouneed.dev" android:pathPrefix="/tools/listen-together/join" />
             </intent-filter>
 
         </activity>

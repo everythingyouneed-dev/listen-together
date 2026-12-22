@@ -26,6 +26,8 @@ export default defineConfig({
       'https://api.spotify.com/*',
       'https://accounts.spotify.com/*',
     ],
+    // The join page asks the extension to join a jam, see onMessageExternal in background.ts.
+    ...(browser === 'firefox' ? {} : { externally_connectable: { matches: ['https://everythingyouneed.dev/*'] } }),
     // Asked for only when the user links the extension with the desktop app on
     // the same computer (lib/app-link.ts). Firefox (MV2) keeps it in optional_permissions.
     ...(browser === 'firefox' ? { optional_permissions: ['http://127.0.0.1/*'] } : { optional_host_permissions: ['http://127.0.0.1/*'] }),
@@ -39,6 +41,7 @@ export default defineConfig({
       : {}),
     ...(browser === 'firefox'
       ? { browser_specific_settings: { gecko: {
+            // Never change this: Firefox would see another add-on, and nobody would get updates.
             id: 'listen-together@klaasvm.github.io',
             strict_min_version: '115.0',
             // Required by AMO for new add-ons: we collect no data.

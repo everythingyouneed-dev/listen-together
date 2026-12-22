@@ -1,4 +1,4 @@
-package io.github.klaasvm.listentogether;
+package dev.everythingyouneed.listentogether;
 
 import android.Manifest;
 import android.annotation.SuppressLint;

@@ -1,12 +1,25 @@
 /**
- * Runs on the GitHub Pages join page. Reads the secret from the URL fragment,
- * hands it to the extension and reports progress back to the page.
+ * Runs on the join page. Reads the secret from the URL fragment, hands it to
+ * the extension and reports progress back to the page.
+ *
+ * Chrome and Edge do not need this on everythingyouneed.dev: that page talks to
+ * the background itself (externally_connectable in wxt.config.ts). A content
+ * script there would ask every user for a new permission and switch the
+ * extension off until they accept it. Firefox has no externally_connectable.
  */
 import { parseLink, type EngineView } from '@lt/core';
+import { joinView } from '@/lib/join-view';
 import { toBg, toEngine } from '@/lib/rpc';
 
+/** The address before version 0.1.5: older extensions and apps still make these links. */
+const OLD_PAGE = 'https://klaasvm.github.io/listen-together/*';
+
 export default defineContentScript({
-  matches: ['https://klaasvm.github.io/listen-together/*'],
+  matches: {
+    chrome: [OLD_PAGE],
+    edge: [OLD_PAGE],
+    firefox: [OLD_PAGE, 'https://everythingyouneed.dev/*tools/listen-together/join/*'],
+  },
   runAt: 'document_end',
   main() {
     const post = (data: Record<string, unknown>) => window.postMessage({ source: 'lt-extension', ...data }, location.origin);
@@ -17,21 +30,7 @@ export default defineContentScript({
 
     async function report() {
       const v = await toEngine<EngineView>({ type: 'getView' });
-      if (!v) return;
-      const host = v.state?.members.find((m) => m.role === 'host');
-      post({
-        type: 'view',
-        view: {
-          phase: v.phase,
-          role: v.role,
-          jamName: v.state?.name,
-          hostName: host?.name,
-          members: v.state?.members.length ?? 0,
-          platform: v.player.platform,
-          playerStatus: v.player.status,
-          endReason: v.endReason,
-        },
-      });
+      if (v) post({ type: 'view', view: joinView(v) });
     }
 
     async function join() {
