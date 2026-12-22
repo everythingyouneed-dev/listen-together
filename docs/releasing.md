@@ -20,6 +20,11 @@ tags `v0.1.1` and pushes. The tag starts the Release workflow, which:
    Only when the extension's code (apps/extension, packages/core) changed since the
    previous tag: a release for the apps alone sends nothing to the stores.
 
+No computer at hand? Raise the version on `main` (the script does that too), then run
+the Release workflow by hand (Actions → Release → Run workflow) with "publish" ticked:
+it makes the tag itself. Without "publish" it only builds. The Android build of that run
+is what the EYN App Manager offers, so the app can go there without a new tag.
+
 A tag with a dash (`v0.2.0-beta.1`) becomes a pre-release on GitHub.
 
 Want to test the store logins first? Run the workflow by hand

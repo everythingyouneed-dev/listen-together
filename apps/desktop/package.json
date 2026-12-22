@@ -1,7 +1,7 @@
 {
   "name": "@lt/desktop",
   "productName": "Listen Together",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "license": "MIT",
   "description": "Jam together across Spotify and YouTube Music. Peer-to-peer, no account, no server.",
