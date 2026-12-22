@@ -1,4 +1,4 @@
-/** App-only texts (the jam UI itself uses the extension's lib/i18n.ts). */
+/** App-only texts (the jam UI itself uses the extension's lib/i18n.ts). The app is in English only. */
 const en = {
   jam: 'Jam',
   ytmusic: 'YouTube Music',
@@ -24,31 +24,4 @@ const en = {
   updRequiredText: 'You need version {v} to go on. You stay logged in.',
   updOpen: 'Open the App Manager',
 };
-type Dict = typeof en;
-const nl: Dict = {
-  jam: 'Jam',
-  ytmusic: 'YouTube Music',
-  spotify: 'Spotify',
-  open: 'Openen',
-  back: 'Terug',
-  home: 'Start',
-  ytHint: 'Log hier in bij YouTube Music (een gratis account werkt). De jam speelt in deze speler, ook als de app op de achtergrond staat.',
-  spAppHint: 'De jam speelt in je eigen Spotify-app. Houd die open en ingelogd op dit toestel.',
-  spLocalOn: 'Spotify-app gevonden: de app bestuurt die rechtstreeks (een gratis account werkt).',
-  spLocalOff: 'De Spotify-app draait niet. Start hem en de app vindt hem vanzelf.',
-  openSpotifyApp: 'Open Spotify',
-  noPlayers: 'De spelers werken alleen in de desktop- en Android-app. Hier zie je enkel het jamscherm.',
-  jamRunning: 'Jam bezig',
-  updAvailable: 'Versie {v} is beschikbaar.',
-  updDownloading: 'Update downloaden…',
-  updReady: 'Versie {v} staat klaar.',
-  updFailed: 'De update is mislukt.',
-  updInstall: 'Updaten',
-  updRestart: 'Herstarten',
-  updRetry: 'Opnieuw',
-  updRequired: 'Verplichte update',
-  updRequiredText: 'Versie {v} is nodig om verder te gaan. Je blijft ingelogd.',
-  updOpen: 'Open de App Manager',
-};
-const dict = navigator.language.toLowerCase().startsWith('nl') ? nl : en;
-export const at = (k: keyof Dict) => dict[k];
+export const at = (k: keyof typeof en) => en[k];

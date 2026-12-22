@@ -9,8 +9,6 @@ import { native } from './native';
 
 type Texts = Record<string, string>;
 
-const nl = (navigator.language ?? '').toLowerCase().startsWith('nl');
-
 /** The app drives the Spotify app on this computer directly (Linux, MPRIS): no Premium needed. */
 function localSpotify(): boolean {
   try {
@@ -22,30 +20,6 @@ function localSpotify(): boolean {
 
 function overrides(): Texts {
   const local = localSpotify();
-  if (nl) {
-    return {
-      st_noPlayer_ytmusic: 'Open het tabblad YouTube Music om de jam te horen.',
-      st_noPlayer_spotify: local
-        ? 'Open de Spotify-app op deze computer om de jam te horen (een gratis account werkt).'
-        : 'Open de Spotify-app en koppel Spotify bij Instellingen (Premium) om de jam te horen.',
-      'err_spotify-no-tab': 'Open de Spotify-app.',
-      'err_spotify-web-load-failed': 'Spotify startte het nummer niet. Is de Spotify-app open en ingelogd?',
-      'err_spotify-local-load-failed': 'Spotify startte het nummer niet. Is de Spotify-app open en ingelogd?',
-      'err_spotify-local-no-search': 'Koppel Spotify bij Instellingen om in Spotify te zoeken.',
-      'err_spotify-web-no-token': 'Koppel Spotify bij Instellingen om in Spotify te zoeken.',
-      'err_ytmusic-no-tab': 'Open het tabblad YouTube Music.',
-      spOptional: local
-        ? 'Nodig om in Spotify te zoeken. De jam speelt in je eigen Spotify-app; op deze computer werkt dat ook met een gratis account.'
-        : 'De jam speelt in je eigen Spotify-app. De app bestuurt die via Spotify, en daarvoor is Spotify Premium nodig.',
-      spStep1: 'Maak een gratis app aan op het Spotify-dashboard: kies een naam, vink "Web API" aan en voeg de redirect-URI van "Handmatig instellen" hieronder toe.',
-      spStep2Hint: 'Plak hier de Client ID (of de link van je app).',
-      spHomeHint: 'De jam speelt in je eigen Spotify-app.',
-      spNoPremium: local
-        ? 'Geen Premium: geen probleem op deze computer, de app bestuurt Spotify hier rechtstreeks.'
-        : 'Geen Premium: Spotify laat alleen Premium-accounts besturen, dus meeluisteren via Spotify lukt hier niet.',
-      ytSetup: 'YouTube Music werkt met elk account (gratis of Premium). Het speelt in het tabblad YouTube Music van de app.',
-    };
-  }
   return {
     st_noPlayer_ytmusic: 'Open the YouTube Music tab to hear the jam.',
     st_noPlayer_spotify: local
