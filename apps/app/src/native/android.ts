@@ -4,7 +4,7 @@
  * foreground service that keeps a jam alive in the background. Logins and web
  * pages open in a Custom Tab (@capacitor/browser).
  *
- * Updates come from the EYN App Manager (klaasvm/eyn-app-manager). This app
+ * Updates come from the EYN App Manager (everythingyouneed-dev/eyn-app-manager). This app
  * only reads its catalog now and then, tells that there is a newer version and
  * opens the App Manager. A version can be required: see AppUpdate.required.
  */
@@ -31,7 +31,7 @@ interface LtNativePlugin {
 const LtNative = registerPlugin<LtNativePlugin>('LtNative');
 
 const REDIRECT = 'listentogether://spotify';
-const CATALOG = 'https://raw.githubusercontent.com/klaasvm/eyn-app-manager/main/catalog/catalog.json';
+const CATALOG = 'https://raw.githubusercontent.com/everythingyouneed-dev/eyn-app-manager/main/catalog/catalog.json';
 const PACKAGE = 'io.github.klaasvm.listentogether';
 const REQUIRED_KEY = 'lt-required-update';
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;

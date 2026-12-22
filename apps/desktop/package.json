@@ -6,7 +6,7 @@
   "license": "MIT",
   "description": "Jam together across Spotify and YouTube Music. Peer-to-peer, no account, no server.",
   "author": "Klaas Van Mechelen",
-  "homepage": "https://klaasvm.github.io/listen-together/",
+  "homepage": "https://everythingyouneed.dev/tools/listen-together/",
   "main": "dist/main.cjs",
   "scripts": {
     "build": "npm run build -w @lt/app && node scripts/build.mjs",
@@ -49,7 +49,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "klaasvm",
+        "owner": "everythingyouneed-dev",
         "repo": "listen-together",
         "releaseType": "release"
       }

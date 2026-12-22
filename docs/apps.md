@@ -63,8 +63,7 @@ Run `npm run check` (it type-checks the apps against the extension code too).
   the background (it does not close it).
 - `listentogether://join#…` links and https links to the join page open the
   app. The https links are not verified App Links (that would need
-  `/.well-known/assetlinks.json` at the root of `klaasvm.github.io`, which a
-  project page cannot serve), so by default they open in the browser, where
+  `/.well-known/assetlinks.json` at the root of `klaasvm.github.io`), so by default they open in the browser, where
   the join page's "open in the app" button hands them to the app. Users can
   let the app open them directly under the app's "Open by default" settings.
 
@@ -148,7 +147,7 @@ and adds them to the GitHub Release.
 
 ### Downloads and updates
 
-- Users download from https://klaasvm.github.io/listen-together/download.html
+- Users download from https://everythingyouneed-dev.github.io/listen-together/download.html
   (`pages/download.html`): it recognizes the system, asks the GitHub API for
   the latest release and links its file directly, with short install steps.
   Without the API (offline, rate limit) the buttons lead to the release page.
@@ -162,7 +161,7 @@ and adds them to the GitHub Release.
   `LT_UPDATE_URL=http://127.0.0.1:8765/ ./Listen-Together-….AppImage`, with a
   newer build's `latest-linux.yml` and AppImage served there.
 - **Android:** the app does not install anything itself. It reads the catalog of
-  the [EYN App Manager](https://github.com/klaasvm/eyn-app-manager) (at start, on
+  the [EYN App Manager](https://github.com/everythingyouneed-dev/eyn-app-manager) (at start, on
   resume, every 6 hours), tells that there is a newer version, and "Update" opens
   the App Manager (`LtNativePlugin.openManager`). A release here reaches Android
   users only after it is published there. A version can be marked as required:

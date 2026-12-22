@@ -37,8 +37,8 @@ Private by design: no account, no server, no tracking. Browsers connect directly
 - Screenshots (1280×800 or 640×400, at least 1): the jam panel in an
   open.spotify.com or music.youtube.com tab, with no personal data in view.
 
-**Official URL / Homepage:** `https://github.com/klaasvm/listen-together`
-**Support URL:** `https://github.com/klaasvm/listen-together/issues`
+**Official URL / Homepage:** `https://github.com/everythingyouneed-dev/listen-together`
+**Support URL:** `https://github.com/everythingyouneed-dev/listen-together/issues`
 
 ## Privacy tab
 

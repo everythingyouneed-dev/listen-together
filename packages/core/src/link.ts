@@ -8,6 +8,8 @@
  *   - `key`:   AES-GCM-256 key that encrypts every signaling message
  */
 
+// Stays at the address from before the move to the organization: installed extensions and apps only know this one.
+// The page there is a copy of pages/, see docs/protocol.md.
 export const JOIN_BASE_URL = 'https://klaasvm.github.io/listen-together/';
 const SECRET_BYTES = 16;
 const enc = new TextEncoder();
