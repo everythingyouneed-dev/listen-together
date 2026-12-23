@@ -23,5 +23,10 @@ const en = {
   updRequired: 'Required update',
   updRequiredText: 'You need version {v} to go on. You stay logged in.',
   updOpen: 'Open the App Manager',
+  passHint: 'Use the name of your Pass in every jam. EYN Pass is our app that is your account, without email or password.',
+  passOn: 'Connected',
+  passConnect: 'Connect',
+  passGet: 'Get EYN Pass',
+  passOpen: 'Open my Pass',
 };
 export const at = (k: keyof typeof en) => en[k];

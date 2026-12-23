@@ -52,6 +52,7 @@
         <package android:name="com.spotify.music" />
         <!-- Updates -->
         <package android:name="dev.everythingyouneed.manager" />
+        <package android:name="dev.everythingyouneed.pass" />
     </queries>
 
     <!-- Permissions -->

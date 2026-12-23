@@ -7,6 +7,7 @@
   import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
   import { parseClientId, SPOTIFY_TOKEN_KEY, type SpotifyInfo } from '@/lib/spotify-auth';
   import { errorText, t } from '@/lib/i18n';
+  import PassCard from '@/lib/ui/PassCard.svelte';
 
   let { settings = $bindable(), onBack }: { settings: Settings; onBack: () => void } = $props();
 
@@ -156,6 +157,8 @@
     {/if}
   </div>
 {/if}
+
+<PassCard />
 
 <div class="card col">
   <h2>{t('ytmusic')}</h2>

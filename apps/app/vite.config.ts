@@ -22,6 +22,8 @@ export const shared = {
       { find: /^wxt\/browser$/, replacement: fileURLToPath(new URL('./src/shim/browser.ts', import.meta.url)) },
       // App wording where the extension talks about tabs and the Spotify web player.
       { find: /^@\/lib\/i18n$/, replacement: fileURLToPath(new URL('./src/i18n-ext.ts', import.meta.url)) },
+      // EYN Pass only exists for the Android app.
+      { find: /^@\/lib\/ui\/PassCard\.svelte$/, replacement: fileURLToPath(new URL('./src/PassCard.svelte', import.meta.url)) },
       { find: /^@\//, replacement: `${ext}/` },
     ],
   },
