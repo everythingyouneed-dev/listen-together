@@ -28,5 +28,10 @@ const en = {
   passConnect: 'Connect',
   passGet: 'Get EYN Pass',
   passOpen: 'Open my Pass',
+  passSpKeep: 'Also keep my Spotify connection',
+  passSpHint: 'Your Pass keeps your Spotify connection, locked on your phone. On a new phone you get it back with one tap.',
+  passSpGet: 'Get my Spotify connection back',
+  passSpBack: 'Spotify is connected again.',
+  passSpNone: 'Your Pass has no newer Spotify connection.',
 };
 export const at = (k: keyof typeof en) => en[k];

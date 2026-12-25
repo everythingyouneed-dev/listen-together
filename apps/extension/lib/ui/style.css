@@ -81,3 +81,10 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: 
   background: var(--card2); color: var(--muted); font-size: 11px; font-weight: 700; margin-top: 1px; }
 .step.done .num { background: var(--ok); color: #052e14; }
 details summary { cursor: pointer; }
+
+.swipe-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 16px; background: var(--card2); touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; }
+.swipe-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; margin-bottom: 6px; background: var(--line); pointer-events: none; }
+.swipe-card strong { font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
+.swipe-mark { position: absolute; right: 18px; bottom: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: var(--text); color: var(--bg); }
+.swipe-keys { justify-content: center; gap: 12px; }
+.swipe-keys button:not(.part) { width: 56px; height: 56px; border-radius: 50%; font-size: 22px; padding: 0; }

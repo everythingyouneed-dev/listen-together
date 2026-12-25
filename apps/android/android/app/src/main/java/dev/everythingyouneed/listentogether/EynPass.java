@@ -57,9 +57,21 @@ public class EynPass extends Plugin {
             return hex.toString();
         } catch (Exception e) { return ""; }
     }
-    private boolean real() {
-        String cert = cert(getContext(), PASS);
-        return !cert.isEmpty() && (cert.equals(CERT) || cert.equals(cert(getContext(), getContext().getPackageName())));
+    private boolean real() { return real(getContext()); }
+    private static boolean real(Context c) {
+        String cert = cert(c, PASS);
+        return !cert.isEmpty() && (cert.equals(CERT) || cert.equals(cert(c, c.getPackageName())));
+    }
+    /** Where the Pass says that it changed a file for this app, for a ContentObserver. */
+    static Uri changes(Context c) { return Uri.withAppendedPath(AT, "app/" + c.getPackageName()); }
+    /** Also without a screen, such as in a service. */
+    static String read(Context c, String key) throws IOException {
+        if (!real(c)) throw new IOException("EYN Pass is not on this phone");
+        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(c.getContentResolver().openFileDescriptor(Uri.withAppendedPath(AT, "save/" + key), "r")); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[65_536];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (java.io.FileNotFoundException e) { throw new IOException("Your Pass has no save of this app"); }
     }
     private Bundle ask(String method, String arg, Bundle extras) throws IOException {
         if (!real()) throw new IOException("EYN Pass is not on this phone");
@@ -75,7 +87,7 @@ public class EynPass extends Plugin {
             JSObject out = new JSObject().put("installed", real()).put("connected", false);
             if (real()) {
                 Bundle b = ask("status", null, null);
-                for (String k : new String[] {"connected", "profile", "stats", "save", "restore"}) out.put(k, b.getBoolean(k));
+                for (String k : new String[] {"connected", "profile", "stats", "save", "restore", "invites"}) out.put(k, b.getBoolean(k));
                 out.put("me", b.getString("me", ""));
             }
             call.resolve(out);
@@ -109,18 +121,16 @@ public class EynPass extends Plugin {
     }
     @PluginMethod
     public void load(PluginCall call) {
-        run(call, () -> {
-            if (!real()) throw new IOException("EYN Pass is not on this phone");
-            try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(getContext().getContentResolver().openFileDescriptor(Uri.withAppendedPath(AT, "save/" + call.getString("key", "main")), "r")); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buf = new byte[65_536];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                call.resolve(new JSObject().put("text", new String(out.toByteArray(), StandardCharsets.UTF_8)));
-            } catch (java.io.FileNotFoundException e) { throw new IOException("Your Pass has no save of this app"); }
-        });
+        run(call, () -> call.resolve(new JSObject().put("text", read(getContext(), call.getString("key", "main")))));
     }
     @PluginMethod
     public void stats(PluginCall call) {
         run(call, () -> { Bundle x = new Bundle(); x.putString("stats", call.getString("stats", "[]")); ask("stats", null, x); call.resolve(); });
+    }
+    /** We just met other people. The Pass looks if friends are there. An older one does not know this, and that is fine. */
+    @PluginMethod
+    public void near(PluginCall call) {
+        run(call, () -> { try { ask("near", null, null); } catch (IOException | SecurityException e) { /* not connected, or old */ } call.resolve(); });
     }
 
     /** Opens the Pass, or the place to get it. */

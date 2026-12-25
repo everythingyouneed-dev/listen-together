@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { appLinkInfo, startAppLink, syncWithApp } from '@/lib/app-link';
 import { createEngineHost, type BgCall } from '@/lib/engine-host';
-import { joinView } from '@/lib/join-view';
+import { joinView, panelAction, panelView } from '@/lib/join-view';
 import { isValidSecret, type EngineView } from '@lt/core';
 import type { AnyMessage, BgRequest, EngineRequest, EngineSettings } from '@/lib/messages';
 import { listen, send } from '@/lib/rpc';
@@ -125,8 +125,23 @@ export default defineBackground(() => {
   // The join page on everythingyouneed.dev (Chrome and Edge; Firefox uses join.content.ts).
   browser.runtime.onMessageExternal?.addListener((msg: unknown, sender, sendResponse) => {
     const url = new URL(sender.url ?? 'about:blank');
-    if (url.origin !== 'https://everythingyouneed.dev' || !/^(\/[a-z]{2})?\/tools\/listen-together\/join\//.test(url.pathname)) return false;
-    const m = msg as { type?: string; secret?: string } | null;
+    const page = url.origin === 'https://everythingyouneed.dev' && /^(?:\/[a-z]{2})?\/tools\/listen-together\/(join\/|swipe\/)?(?:index\.html)?$/.exec(url.pathname);
+    if (!page) return false;
+    const m = msg as { type?: string; secret?: string; action?: unknown } | null;
+    // The control panel and the swipe page. Not on the join page: there someone else chose the link.
+    if (page[1] !== 'join/') {
+      const answer = async (): Promise<unknown> => {
+        const now = async (v?: EngineView) => { const x = v ?? (await engineCall<EngineView>({ to: 'engine', type: 'getView' })); return x && panelView(x); };
+        if (m?.type === 'panel') return now();
+        if (m?.type === 'host') return now(await engineCall<EngineView>({ to: 'engine', type: 'host' }));
+        if (m?.type === 'leave') return now(await engineCall<EngineView>({ to: 'engine', type: 'leave' }));
+        if (m?.type === 'link') return (await engineCall<EngineView>({ to: 'engine', type: 'getView' }))?.link ?? null;
+        const action = m?.type === 'do' ? panelAction(m.action) : null;
+        return action ? now(await engineCall<EngineView>({ to: 'engine', type: 'dispatch', action })) : null;
+      };
+      void answer().then(sendResponse, () => sendResponse(null));
+      return true;
+    }
     if (m?.type === 'join' && typeof m.secret === 'string' && isValidSecret(m.secret)) {
       void engineCall({ to: 'engine', type: 'join', secret: m.secret }).then(() => sendResponse(true));
       return true;

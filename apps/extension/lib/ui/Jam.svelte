@@ -17,6 +17,7 @@
   import { toBg, toEngine } from '@/lib/rpc';
   import { saveSettings } from '@/lib/settings';
   import { errorText, t } from '@/lib/i18n';
+  import Swipe from './Swipe.svelte';
 
   let { view, settings, onSettings }: { view: EngineView; settings: Settings; onSettings: () => void } = $props();
 
@@ -30,6 +31,7 @@
   let searchError = $state('');
   let dismissedError = $state<string | undefined>(undefined);
   let showPerms = $state(false);
+  let swiping = $state(false);
 
   const s = $derived(view.state);
   const me = $derived(s?.members.find((m) => m.id === view.myId));
@@ -205,6 +207,14 @@
       <button class="icon" disabled={!can('skip')} onclick={() => dispatch({ type: 'next' })}>⏭</button>
     </div>
   </div>
+
+  <!-- swipe: you choose what everyone hears, so you need to be allowed to -->
+  {#if can('queueAdd') && can('skip')}
+    {#if swiping}<Swipe {view} onClose={() => (swiping = false)} />
+    {:else if view.phase === 'connected' && !playerHint}
+      <div class="card row"><div class="grow"><strong>{t('swipeTitle')}</strong><div class="small muted">{t('swipeIntro')}</div></div><button class="primary" onclick={() => (swiping = true)}>{t('swipe')}</button></div>
+    {/if}
+  {/if}
 
   <!-- search -->
   {#if can('queueAdd') || can('skip')}

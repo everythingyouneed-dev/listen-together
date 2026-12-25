@@ -1,4 +1,15 @@
 const en = {
+  swipe: 'Swipe',
+  swipeTitle: 'Not sure what to play?',
+  swipeIntro: 'Swipe on songs. What you keep goes in the queue.',
+  swipeHint: 'Swipe right to keep a song, left for the next one.',
+  swipeAll: 'Everyone in the jam hears this.',
+  swipeNo: 'Next',
+  swipeYes: 'Keep',
+  swipePart: 'Other part',
+  swipeDone: 'Done',
+  swipeKept: '{n} in the queue. Tap Done to play them.',
+  swipeFailed: 'The songs could not be loaded. Try again later.',
   tagline: 'Jam together on Spotify & YouTube Music',
   yourName: 'Your name',
   autoPlatform: 'Plays on YouTube Music or Spotify: wherever you open the jam or play music. Nothing to choose.',
@@ -136,6 +147,17 @@ const en = {
 type Dict = typeof en;
 
 const nl: Dict = {
+  swipe: 'Swipen',
+  swipeTitle: 'Weet je niet wat opzetten?',
+  swipeIntro: 'Swipe op nummers. Wat je bewaart, komt in de wachtrij.',
+  swipeHint: 'Swipe naar rechts om een nummer te bewaren, naar links voor het volgende.',
+  swipeAll: 'Iedereen in de jam hoort dit.',
+  swipeNo: 'Volgende',
+  swipeYes: 'Bewaren',
+  swipePart: 'Ander stuk',
+  swipeDone: 'Klaar',
+  swipeKept: '{n} in de wachtrij. Tik op Klaar om ze te spelen.',
+  swipeFailed: 'De nummers laden niet. Probeer het later opnieuw.',
   tagline: 'Samen jammen op Spotify & YouTube Music',
   yourName: 'Je naam',
   autoPlatform: 'Speelt af op YouTube Music of Spotify: waar je de jam opent of muziek afspeelt. Niets te kiezen.',
