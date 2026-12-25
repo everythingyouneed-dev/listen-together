@@ -4,8 +4,8 @@ import type { Track } from './types';
  * Suggestions for swiping. The same sums are in tools/listen-together/swipe/index.html of the website repo: change them
  * together. Everything runs on the device; nobody hears what you like.
  *
- * Every artist is a point (`vec`, made by .github/songs/music.py of the website repo): artists that the same people listen to
- * are close together. What you keep and skip bends a landscape over those points (a Gaussian process), and for every card we
+ * Every artist is a point (`vec`, made by .github/songs/music.py of the website repo): artists with the same genres, years and
+ * language are close together. What you keep and skip bends a landscape over those points (a Gaussian process), and for every card we
  * draw one landscape that fits what we know so far and take its highest song (Thompson sampling). So it goes on with what you
  * like, and looks around exactly where it does not know you yet.
  */
@@ -25,8 +25,10 @@ export type Choices = [string, boolean][];
 export interface Pick { song: Song; /** The artist you kept that this looks like most. Empty: something new. */ like: string }
 export const SONGS_URL = 'https://everythingyouneed.dev/tools/listen-together/swipe/';
 
-/** How far likes reach: with 0.62, half of a like is left at an angle of about 43 degrees. */
-const REACH = 0.62;
+/** How far likes reach: with 0.55, half of a like is left at an angle of about 38 degrees. */
+const REACH = 0.55;
+/** How much a card depends on chance. More looks around longer, and then people keep fewer songs (tried on made-up listeners). */
+const EXPLORE = 0.1;
 const WAVES = 96;
 const SPREAD = 0.13;
 const NOISE = 0.2;
@@ -123,7 +125,7 @@ export class Taster {
   }
   /** One landscape that fits what we know: how much this person would like each artist. */
   private landscape(): Float32Array {
-    const n = this.c.artists.length, out = new Float32Array(n), w = Array.from({ length: WAVES }, () => normal(this.random) * Math.sqrt((2 * SPREAD) / WAVES));
+    const n = this.c.artists.length, out = new Float32Array(n), w = Array.from({ length: WAVES }, () => EXPLORE * normal(this.random) * Math.sqrt((2 * SPREAD) / WAVES));
     for (let a = 0; a < n; a++) { let s = 0; for (let k = 0; k < WAVES; k++) s += this.waves[a * WAVES + k]! * w[k]!; out[a] = s; }
     const who = [...this.heard].sort((p, q) => q[1][2] - p[1][2]).slice(0, MOST), m = who.length;
     if (!m) return out;
@@ -132,7 +134,7 @@ export class Taster {
     const K = new Float64Array(m * m), z = new Float64Array(m);
     for (let i = 0; i < m; i++) {
       const [a, [yes, all]] = who[i]!, noise = NOISE / all;
-      z[i] = yes / all - base - out[a]! - normal(this.random) * Math.sqrt(noise);
+      z[i] = yes / all - base - out[a]! - EXPLORE * normal(this.random) * Math.sqrt(noise);
       for (let j = 0; j <= i; j++) K[i * m + j] = SPREAD * cols[i]![who[j]![0]]! + (i === j ? noise : 0);
     }
     for (let i = 0; i < m; i++) for (let j = 0; j <= i; j++) {

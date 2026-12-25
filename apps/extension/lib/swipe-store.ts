@@ -16,7 +16,7 @@ const get = async (file: string) => {
   if (!r.ok) throw new Error(String(r.status));
   return r;
 };
-/** The songs come from MusicBrainz, ListenBrainz and Wikidata (all CC0), in a few files on our own website. */
+/** The songs come from Wikidata (CC0), in a few files on our own website. */
 export function loadCatalog(): Promise<Catalog> {
   catalog ??= Promise.all([get('music.json').then((r) => r.json()), get('music.bin').then((r) => r.arrayBuffer())]).then(([main, vec]) => {
     const c = readCatalog(main, vec);
