@@ -10,16 +10,19 @@ export async function loadSwipe(): Promise<SwipeState> {
 export const saveSwipe = (s: SwipeState) => browser.storage.local.set({ [SWIPE_KEY]: s });
 export const choicesOf = (s: SwipeState): Choices => Object.entries(s.seen).map(([id, yes]) => [id, yes === 1]);
 
+let made = '';
 let catalog: Promise<Catalog> | null = null;
-const get = async (file: string) => {
-  const r = await fetch(SONGS_URL + file, { credentials: 'omit' });
+const get = async (file: string, cache: RequestCache = 'default') => {
+  const r = await fetch(SONGS_URL + file, { credentials: 'omit', cache });
   if (!r.ok) throw new Error(String(r.status));
   return r;
 };
 /** The songs come from Wikidata (CC0), in a few files on our own website. */
 export function loadCatalog(): Promise<Catalog> {
-  catalog ??= Promise.all([get('music.json').then((r) => r.json()), get('music.bin').then((r) => r.arrayBuffer())]).then(([main, vec]) => {
-    const c = readCatalog(main, vec);
+  catalog ??= get('music.json', 'no-cache').then((r) => r.json()).then(async (main: { made?: unknown }) => {
+    // The list is renewed now and then. The other files are asked for with its moment, so they always belong together.
+    made = encodeURIComponent(String(main.made ?? ''));
+    const c = readCatalog(main, await (await get(`music.bin?v=${made}`)).arrayBuffer());
     if (!c) throw new Error('songs');
     return c;
   });
@@ -27,4 +30,4 @@ export function loadCatalog(): Promise<Catalog> {
   return catalog;
 }
 /** The long tail, after the first card is there. */
-export const loadMore = (): Promise<Song[]> => get('music-more.json').then((r) => r.json()).then(readSongs, () => []);
+export const loadMore = (): Promise<Song[]> => get(`music-more.json?v=${made}`).then((r) => r.json()).then(readSongs, () => []);
