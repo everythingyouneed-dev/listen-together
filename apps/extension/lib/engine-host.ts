@@ -165,6 +165,11 @@ export function createEngineHost(bg: BgCall) {
         else if (adapter() === a) engine.playerChanged();
         return hostView();
       }
+      case 'solo':
+        openedTab = false;
+        pickPlatform(msg.platform);
+        engine.listenAlone();
+        return hostView();
       case 'host':
         openedTab = false;
         pickPlatform(msg.platform);

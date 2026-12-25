@@ -127,15 +127,15 @@
 <!-- header -->
 <div class="row" style="padding:12px 12px 0">
   <div class="grow">
-    <div style="font-weight:700;font-size:15px" class="ellipsis">{s?.name ?? 'Listen Together'}</div>
+    <div style="font-weight:700;font-size:15px" class="ellipsis">{view.solo ? t('solo') : (s?.name ?? 'Listen Together')}</div>
     <div class="small muted row" style="gap:6px">
       <span class="dot" style="background:{view.phase === 'connected' ? 'var(--ok)' : 'var(--warn)'}"></span>
-      {#if s}{s.members.length} · {/if}{t(view.player.platform)}
+      {#if s && !view.solo}{s.members.length} · {/if}{t(view.player.platform)}
       {#if view.role === 'guest' && view.rtt}· {Math.round(view.rtt)} ms{/if}
     </div>
   </div>
   <button class="ghost" title={t('settings')} onclick={onSettings}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.200" /><path d="M12 3v2.600M12 18.400V21M3 12h2.600M18.400 12H21M5.600 5.600l1.900 1.900M16.500 16.500l1.900 1.900M5.600 18.400l1.900-1.900M16.500 7.500l1.900-1.900" /></svg></button>
-  <button onclick={() => toEngine({ type: 'leave' })}>{isHost ? t('endJam') : t('leave')}</button>
+  <button onclick={() => toEngine({ type: 'leave' })}>{view.solo ? t('soloStop') : isHost ? t('endJam') : t('leave')}</button>
 </div>
 
 {#if !loading && (view.phase === 'connecting' || view.phase === 'starting')}
@@ -186,7 +186,7 @@
   {/if}
 {/if}
 
-{#if !loading && (!swiping || view.phase !== 'connected')}
+{#if !loading && !view.solo && (!swiping || view.phase !== 'connected')}
 <details class="card small" style="padding:8px 12px" open={view.phase !== 'connected'}>
   <summary class="muted" style="cursor:pointer">{t('connLog')} ({view.relays} {t('relays')})</summary>
   <pre style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow-y:auto;font-size:10.5px">{view.log.length ? view.log.join('\n') : '…'}</pre>
@@ -194,6 +194,12 @@
 {/if}
 
 <!-- invite -->
+{#if view.solo && !loading}
+  <div class="card row">
+    <span class="grow"><strong>{t('homeJam')}</strong><br /><span class="small muted">{t('soloJam')}</span></span>
+    <button onclick={() => toEngine({ type: 'host' })}>{t('startJam')}</button>
+  </div>
+{/if}
 {#if view.link}
   <div class="card col">
     <h2>{t('invite')}</h2>
@@ -279,7 +285,7 @@
             {#if q.track.artwork}<img class="art" src={q.track.artwork} alt="" />{:else}<div class="art"></div>{/if}
             <div class="grow">
               <div class="ellipsis">{q.track.title}</div>
-              <div class="small muted ellipsis">{artists(q.track)} · {t('addedBy')} {memberName(q.addedBy)}</div>
+              <div class="small muted ellipsis">{artists(q.track)}{view.solo ? '' : ` · ${t('addedBy')} ${memberName(q.addedBy)}`}</div>
             </div>
             <div class="actions">
               {#if can('queueManage') && i > 0}
@@ -296,6 +302,7 @@
   </div>
 
   <!-- members -->
+  {#if !view.solo}
   <div class="card">
     <h2>{t('members')} · {s.members.length}</h2>
     <div class="list">
@@ -320,11 +327,12 @@
       {/each}
     </div>
   </div>
+  {/if}
 
   {/if}
 
   <!-- permissions (host) -->
-  {#if isHost && !s.hostReadOnly}
+  {#if isHost && !view.solo && !s.hostReadOnly}
     <div class="card col">
       <button class="ghost row" style="justify-content:space-between;padding:0" onclick={() => (showPerms = !showPerms)}>
         <h2 style="margin:0">{t('permissions')}</h2><span>{showPerms ? '▾' : '▸'}</span>

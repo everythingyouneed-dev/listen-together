@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Swipe on songs in the jam: everyone hears a part, and what you keep goes in the queue and in your list. */
+  /** Swipe on songs, alone or in a jam (then everyone hears a part). What you keep goes in the queue and in your list. */
   import { onMount } from 'svelte';
   import { artistsOf, genresOf, setSong, songTrack, Taster, type Catalog, type EngineView, type Pick, type SwipeState } from '@lt/core';
   import { toEngine } from '@/lib/rpc';
@@ -110,6 +110,7 @@
   /** Stop: play what was kept, or go on with this song. */
   function done() {
     if (kept) void toEngine({ type: 'dispatch', action: { type: 'next' } });
+    else if (view.solo) return void toEngine({ type: 'leave' });
     onClose();
   }
   function drop() {

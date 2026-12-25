@@ -20,6 +20,7 @@ import './shell.css';
 function jamText(view: EngineView): string {
   const track = view.state?.playback.track;
   if (track) return `${track.title} · ${track.artists.join(', ')}`;
+  if (view.solo) return 'Listen Together';
   return view.state?.name ?? at('jamRunning');
 }
 

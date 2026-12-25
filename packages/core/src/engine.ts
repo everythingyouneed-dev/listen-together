@@ -54,6 +54,8 @@ export interface EngineView {
   role: 'host' | 'guest' | null;
   myId: string;
   link: string | null;
+  /** Listening alone (swiping): no jam, no network, until the user asks friends along. */
+  solo: boolean;
   state: JamState | null;
   relays: number;
   /** hostNow = Date.now() + clockOffset */
@@ -126,6 +128,7 @@ export class JamEngine {
   private role: 'host' | 'guest' | null = null;
   private myId = randomId();
   private secret: string | null = null;
+  private solo = false;
   private state: JamState | null = null;
   private room: Room | null = null;
   private peers = new Map<string, PeerLink>();
@@ -168,6 +171,7 @@ export class JamEngine {
       role: this.role,
       myId: this.myId,
       link: this.secret ? linkFor(this.secret) : null,
+      solo: this.solo,
       state: this.state,
       relays: this.room?.relays ?? 0,
       clockOffset: this.role === 'host' ? 0 : this.clock.offset,
@@ -179,7 +183,27 @@ export class JamEngine {
     };
   }
 
+  /** The same player and queue without a jam: nobody can join and nothing goes over the network. */
+  listenAlone(): void {
+    this.reset();
+    this.role = 'host';
+    this.solo = true;
+    this.secret = null;
+    this.state = createJam({ id: this.myId, ...this.opts.profile() }, Date.now());
+    this.phase = 'connected';
+    this.startTimers();
+    this.emit();
+  }
+
+  /** Starts a jam. Listening alone turns into one, with the same song and queue. */
   async host(): Promise<string> {
+    if (this.solo) {
+      this.solo = false;
+      this.secret = newSecret();
+      await this.openRoom();
+      this.emit();
+      return this.secret;
+    }
     this.reset();
     this.role = 'host';
     this.phase = 'starting';
@@ -402,6 +426,7 @@ export class JamEngine {
   }
 
   private reset() {
+    this.solo = false;
     this.room?.stop();
     this.room = null;
     for (const p of this.peers.values()) p.close();

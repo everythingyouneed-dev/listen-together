@@ -32,6 +32,8 @@ export type EngineRequest =
   | { to: 'engine'; type: 'getView' }
   /** platform: started from the panel inside that site's tab, so that is where the user listens. */
   | { to: 'engine'; type: 'host'; platform?: Platform }
+  /** Swiping: the player without a jam. 'host' turns it into one. */
+  | { to: 'engine'; type: 'solo'; platform?: Platform }
   | { to: 'engine'; type: 'join'; secret: string; platform?: Platform }
   | { to: 'engine'; type: 'leave' }
   | { to: 'engine'; type: 'dispatch'; action: Action }

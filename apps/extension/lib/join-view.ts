@@ -3,7 +3,8 @@ import { can, positionAt, type Action, type EngineView, type PermissionKey } fro
 /** What the join page may know about the jam. */
 export function joinView(v: EngineView) {
   return {
-    phase: v.phase,
+    // Listening alone is not a jam: the site still offers to start one.
+    phase: v.solo ? 'idle' : v.phase,
     role: v.role,
     jamName: v.state?.name,
     hostName: v.state?.members.find((m) => m.role === 'host')?.name,

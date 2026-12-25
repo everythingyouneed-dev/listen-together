@@ -30,7 +30,7 @@
     onSwipe(swipe);
     // Swiping needs something to play on: YouTube Music, unless Spotify is what this person uses.
     if (swipe && !site && settings.platform !== 'spotify') await toBg({ type: 'openYtMusic', quiet: true });
-    await toEngine({ type: 'host', ...(site ? { platform: site } : {}) });
+    await toEngine({ type: swipe ? 'solo' : 'host', ...(site ? { platform: site } : {}) });
     busy = false;
   }
 
