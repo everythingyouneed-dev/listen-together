@@ -46,6 +46,8 @@ export class Taster {
   /** Per artist: kept, heard, when. */
   private heard = new Map<number, [number, number, number]>();
   private years = new Map<number, [number, number]>();
+  /** Artists of a genre someone chose at the start. */
+  private asked: Uint8Array;
   private yes = 0;
   private all = 0;
   private turn = 0;
@@ -72,6 +74,8 @@ export class Taster {
     }
     this.byId = new Map(c.songs.map((s) => [s[2], s]));
     // Genres someone chose at the start: as if they kept a few well-known artists of each.
+    const asked = new Set(genres.map((g) => c.genres.indexOf(g)));
+    this.asked = Uint8Array.from(c.artists, ([, of]) => (of.some((g) => asked.has(g)) ? 1 : 0));
     for (const g of genres) {
       const at = c.genres.indexOf(g), who = new Set<number>();
       for (const s of c.songs) { if (c.artists[s[1][0]!]![1].slice(0, 3).includes(at)) who.add(s[1][0]!); if (who.size >= 6) break; }
@@ -153,12 +157,14 @@ export class Taster {
     const f = this.landscape(), last = new Set(this.recent.slice(-8)), top = songs[0]![4], base = (this.yes + 1) / (this.all + 3);
     // Someone new hears what most people know. That fades as we learn.
     const known = 0.55 / (1 + this.all / 20) + 0.1;
+    // Who chose hip-hop, hears hip-hop first. That fades too: what you keep says more.
+    const asked = 0.5 / (1 + this.all / 25);
     const era = new Map([...this.years].filter(([y]) => y).map(([y, [yes, all]]) => [y, ((yes + 4 * base) / (all + 4) - base) * 0.35]));
     let best: Song | null = null, high = -Infinity;
     for (const calm of [true, false]) {
       for (const s of songs) {
         if (this.seen.has(s[2]) || (calm && s[1].some((a) => last.has(a)))) continue;
-        const v = f[s[1][0]!]! + (known * (s[4] - top)) / 100 + (era.get(Math.floor(s[3] / 10)) ?? 0) + this.random() * 0.03;
+        const v = f[s[1][0]!]! + asked * this.asked[s[1][0]!]! + (known * (s[4] - top)) / 100 + (era.get(Math.floor(s[3] / 10)) ?? 0) + this.random() * 0.03;
         if (v > high) { high = v; best = s; }
       }
       if (best) break;
@@ -166,7 +172,7 @@ export class Taster {
     if (!best) return null;
     const a = best[1][0]!;
     let like = '', most = 0.42;
-    for (const [b, [yes, all]] of this.heard) if (b !== a && all && yes / all > 0.5) { const v = this.column(b)[a]!; if (v > most) { most = v; like = this.c.artists[b]![0]; } }
+    for (const [b, [yes, all, when]] of this.heard) if (b !== a && when && all && yes / all > 0.5) { const v = this.column(b)[a]!; if (v > most) { most = v; like = this.c.artists[b]![0]; } }
     return { song: best, like: (this.heard.get(a)?.[0] ?? 0) >= 1 ? this.c.artists[a]![0] : like };
   }
 }
