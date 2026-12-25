@@ -1,23 +1,30 @@
 import { browser } from 'wxt/browser';
-import { isCatalog, SONGS_URL, type Catalog, type Taste } from '@lt/core';
+import { cleanSwipe, readCatalog, readSongs, SONGS_URL, type Catalog, type Choices, type Song, type SwipeState } from '@lt/core';
 
-/** What swiping remembers: only on this device. */
-export interface SwipeState { taste: Taste; seen: string[] }
-const KEY = 'swipe';
-const SEEN_MAX = 6000;
+/** What swiping remembers: only on this device, and in EYN Pass when someone connected that (apps/app/src/pass-swipe.ts). */
+export const SWIPE_KEY = 'swipe2';
 
 export async function loadSwipe(): Promise<SwipeState> {
-  const v = (await browser.storage.local.get(KEY))[KEY] as SwipeState | undefined;
-  return { taste: v?.taste ?? {}, seen: v?.seen ?? [] };
+  return cleanSwipe((await browser.storage.local.get(SWIPE_KEY))[SWIPE_KEY]);
 }
-export const saveSwipe = (s: SwipeState) => browser.storage.local.set({ [KEY]: { taste: s.taste, seen: s.seen.slice(-SEEN_MAX) } });
+export const saveSwipe = (s: SwipeState) => browser.storage.local.set({ [SWIPE_KEY]: s });
+export const choicesOf = (s: SwipeState): Choices => Object.entries(s.seen).map(([id, yes]) => [id, yes === 1]);
 
 let catalog: Promise<Catalog> | null = null;
-/** The songs come from Wikidata (CC0), in one file on our own website. */
+const get = async (file: string) => {
+  const r = await fetch(SONGS_URL + file, { credentials: 'omit' });
+  if (!r.ok) throw new Error(String(r.status));
+  return r;
+};
+/** The songs come from MusicBrainz, ListenBrainz and Wikidata (all CC0), in a few files on our own website. */
 export function loadCatalog(): Promise<Catalog> {
-  catalog ??= fetch(SONGS_URL, { credentials: 'omit' })
-    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((c: unknown) => { if (!isCatalog(c)) throw new Error('songs'); return c; });
+  catalog ??= Promise.all([get('music.json').then((r) => r.json()), get('music.bin').then((r) => r.arrayBuffer())]).then(([main, vec]) => {
+    const c = readCatalog(main, vec);
+    if (!c) throw new Error('songs');
+    return c;
+  });
   catalog.catch(() => { catalog = null; });
   return catalog;
 }
+/** The long tail, after the first card is there. */
+export const loadMore = (): Promise<Song[]> => get('music-more.json').then((r) => r.json()).then(readSongs, () => []);

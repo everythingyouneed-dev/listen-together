@@ -67,7 +67,7 @@ export type BgRequest =
   | { to: 'bg'; type: 'openSpotify'; trackId?: string }
   /** Opens the Spotify dashboard and remembers that the user is setting up an app for us. */
   | { to: 'bg'; type: 'spotifySetupStart' }
-  | { to: 'bg'; type: 'openYtMusic'; videoId?: string };
+  | { to: 'bg'; type: 'openYtMusic'; videoId?: string; /** Without leaving this screen (the app). */ quiet?: boolean };
 
 /** Commands for a player page (yt: music.youtube.com, sp: open.spotify.com). */
 export type TabRequest =

@@ -7,3 +7,4 @@ export * from './signaling';
 export * from './peer';
 export * from './engine';
 export * from './swipe';
+export * from './swipes';

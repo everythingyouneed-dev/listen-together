@@ -19,7 +19,7 @@
   import { errorText, t } from '@/lib/i18n';
   import Swipe from './Swipe.svelte';
 
-  let { view, settings, onSettings }: { view: EngineView; settings: Settings; onSettings: () => void } = $props();
+  let { view, settings, onSettings, swipe = false }: { view: EngineView; settings: Settings; onSettings: () => void; /** Opened to swipe: that comes first. */ swipe?: boolean } = $props();
 
   let now = $state(Date.now());
   let copied = $state(false);
@@ -31,7 +31,8 @@
   let searchError = $state('');
   let dismissedError = $state<string | undefined>(undefined);
   let showPerms = $state(false);
-  let swiping = $state(false);
+  // svelte-ignore state_referenced_locally
+  let swiping = $state(swipe);
 
   const s = $derived(view.state);
   const me = $derived(s?.members.find((m) => m.id === view.myId));
@@ -119,7 +120,7 @@
       {#if view.role === 'guest' && view.rtt}· {Math.round(view.rtt)} ms{/if}
     </div>
   </div>
-  <button class="ghost" title={t('settings')} onclick={onSettings}>⚙️</button>
+  <button class="ghost" title={t('settings')} onclick={onSettings}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.200" /><path d="M12 3v2.600M12 18.400V21M3 12h2.600M18.400 12H21M5.600 5.600l1.900 1.900M16.500 16.500l1.900 1.900M5.600 18.400l1.900-1.900M16.500 7.500l1.900-1.900" /></svg></button>
   <button onclick={() => toEngine({ type: 'leave' })}>{isHost ? t('endJam') : t('leave')}</button>
 </div>
 
@@ -160,10 +161,21 @@
   </div>
 {/if}
 
+<!-- swipe: you choose what everyone hears, so you need to be allowed to -->
+{#if s && can('queueAdd') && can('skip')}
+  {#if swiping && view.phase === 'connected' && !playerHint}<Swipe {view} onClose={() => (swiping = false)} />
+  {:else if swiping}<div class="card muted">{t('swipeWait')}</div>
+  {:else if view.phase === 'connected' && !playerHint}
+    <button class="tile go-swipe" onclick={() => (swiping = true)}><span><strong>{t('swipeTitle')}</strong><small>{t('swipeIntro')}</small></span><b>{t('swipe')}</b></button>
+  {/if}
+{/if}
+
+{#if !swiping || view.phase !== 'connected'}
 <details class="card small" style="padding:8px 12px" open={view.phase !== 'connected'}>
   <summary class="muted" style="cursor:pointer">{t('connLog')} ({view.relays} {t('relays')})</summary>
   <pre style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow-y:auto;font-size:10.5px">{view.log.length ? view.log.join('\n') : '…'}</pre>
 </details>
+{/if}
 
 <!-- invite -->
 {#if view.link}
@@ -182,7 +194,7 @@
 
 {#if s && p}
   <!-- now playing -->
-  <div class="card col">
+  {#if !swiping || playerHint}<div class="card col">
     {#if p.track}
       <div class="row">
         {#if p.track.artwork}<img class="art big" src={p.track.artwork} alt="" />{:else}<div class="art big"></div>{/if}
@@ -206,15 +218,7 @@
       </button>
       <button class="icon" disabled={!can('skip')} onclick={() => dispatch({ type: 'next' })}>⏭</button>
     </div>
-  </div>
-
-  <!-- swipe: you choose what everyone hears, so you need to be allowed to -->
-  {#if can('queueAdd') && can('skip')}
-    {#if swiping}<Swipe {view} onClose={() => (swiping = false)} />
-    {:else if view.phase === 'connected' && !playerHint}
-      <div class="card row"><div class="grow"><strong>{t('swipeTitle')}</strong><div class="small muted">{t('swipeIntro')}</div></div><button class="primary" onclick={() => (swiping = true)}>{t('swipe')}</button></div>
-    {/if}
-  {/if}
+  </div>{/if}
 
   <!-- search -->
   {#if can('queueAdd') || can('skip')}

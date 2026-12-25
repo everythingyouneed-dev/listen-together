@@ -1,7 +1,7 @@
 <script lang="ts">
   import { parseLink, type EngineView, type Platform } from '@lt/core';
   import type { Settings } from '@/lib/messages';
-  import { toEngine } from '@/lib/rpc';
+  import { toBg, toEngine } from '@/lib/rpc';
   import { saveSettings } from '@/lib/settings';
   import { t } from '@/lib/i18n';
   // Inline, so it also shows inside music.youtube.com (a relative <img> URL would point at YouTube).
@@ -13,7 +13,8 @@
     view,
     site = null,
     onSettings,
-  }: { settings: Settings; view: EngineView | null; site?: Platform | null; onSettings: () => void } = $props();
+    onSwipe,
+  }: { settings: Settings; view: EngineView | null; site?: Platform | null; onSettings: () => void; onSwipe: (on: boolean) => void } = $props();
 
   let link = $state('');
   let error = $state('');
@@ -24,8 +25,11 @@
     settings = await saveSettings(patch);
   }
 
-  async function start() {
+  async function start(swipe = false) {
     busy = true;
+    onSwipe(swipe);
+    // Swiping needs something to play on: YouTube Music, unless Spotify is what this person uses.
+    if (swipe && !site && settings.platform !== 'spotify') await toBg({ type: 'openYtMusic', quiet: true });
     await toEngine({ type: 'host', ...(site ? { platform: site } : {}) });
     busy = false;
   }
@@ -38,6 +42,7 @@
     }
     error = '';
     busy = true;
+    onSwipe(false);
     await toEngine({ type: 'join', secret, ...(site ? { platform: site } : {}) });
     busy = false;
   }
@@ -49,7 +54,7 @@
     <div style="font-weight:700;font-size:15px">Listen Together</div>
     <div class="small muted">{t('tagline')}</div>
   </div>
-  <button class="ghost" title={t('settings')} onclick={onSettings}>⚙️</button>
+  <button class="ghost" title={t('settings')} onclick={onSettings}><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.200" /><path d="M12 3v2.600M12 18.400V21M3 12h2.600M18.400 12H21M5.600 5.600l1.900 1.900M16.500 16.500l1.900 1.900M5.600 18.400l1.900-1.900M16.500 7.500l1.900-1.900" /></svg></button>
 </div>
 
 {#if view?.phase === 'ended' && view.endReason && view.endReason !== 'left' && !dismissedEnd}
@@ -59,20 +64,25 @@
   </div>
 {/if}
 
-<div class="card col">
-  <label class="col" style="gap:4px">
-    <span class="small muted">{t('yourName')}</span>
-    <input value={settings.name} maxlength="40" onchange={(e) => update({ name: e.currentTarget.value.trim() || settings.name })} />
-  </label>
-  <div class="small muted">{t('autoPlatform')}</div>
-</div>
+<button class="tile go-swipe hero" disabled={busy} onclick={() => start(true)}>
+  <span class="deck" aria-hidden="true"><i></i><i></i><i><svg viewBox="0 0 24 24"><path d="M12 20.500C5 15.500 3 12 3 8.700A4.700 4.700 0 0 1 12 6.500a4.700 4.700 0 0 1 9 2.200c0 3.300-2 6.800-9 11.800Z" fill="currentColor" /></svg></i></span>
+  <span><strong>{t('swipe')}</strong><small>{t('swipeIntro')}</small></span>
+</button>
+<button class="tile go-jam" disabled={busy} onclick={() => start()}>
+  <span class="waves" aria-hidden="true">{#each [0, 1, 2, 3, 4, 5, 6] as i (i)}<i style="--i:{i}"></i>{/each}</span>
+  <span><strong>{t('homeJam')}</strong><small>{t('homeJamText')}</small></span>
+</button>
 
 <div class="card col">
-  <button class="primary" disabled={busy} onclick={start}>{t('startJam')}</button>
-  <div class="small muted" style="text-align:center">{t('or')}</div>
-  <form class="row" onsubmit={(e) => { e.preventDefault(); void join(); }}>
-    <input class="grow" placeholder={t('joinPlaceholder')} bind:value={link} />
-    <button type="submit" disabled={busy || !link.trim()}>{t('joinJam')}</button>
+  <form class="col" onsubmit={(e) => { e.preventDefault(); void join(); }}>
+    <label for="lt-link"><strong>{t('homeJoin')}</strong></label>
+    <div class="row"><input id="lt-link" class="grow" placeholder={t('joinPlaceholder')} bind:value={link} /><button type="submit" class="primary" disabled={busy || !link.trim()}>{t('joinJam')}</button></div>
   </form>
   {#if error}<div class="small" style="color:var(--bad)">{error}</div>{/if}
 </div>
+
+<div class="card row">
+  <label class="muted" for="lt-name">{t('yourName')}</label>
+  <input id="lt-name" class="grow plain" value={settings.name} maxlength="40" onchange={(e) => update({ name: e.currentTarget.value.trim() || settings.name })} />
+</div>
+<p class="small muted note">{t('autoPlatform')}</p>

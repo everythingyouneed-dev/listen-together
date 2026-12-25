@@ -3,81 +3,185 @@ import type { Track } from './types';
 /**
  * Suggestions for swiping. The same sums are in tools/listen-together/swipe/index.html of the website repo: change them
  * together. Everything runs on the device; nobody hears what you like.
+ *
+ * Every artist is a point (`vec`, made by .github/songs/music.py of the website repo): artists that the same people listen to
+ * are close together. What you keep and skip bends a landscape over those points (a Gaussian process), and for every card we
+ * draw one landscape that fits what we know so far and take its highest song (Thompson sampling). So it goes on with what you
+ * like, and looks around exactly where it does not know you yet.
  */
 export interface Catalog {
   genres: string[];
-  artists: string[];
-  /** [title, artists, YouTube id, year or 0, genres, how known it is, language] */
-  songs: [string, number[], string, number, number[], number, number][];
+  /** [name, genres] */
+  artists: [string, number[]][];
+  /** [title, artists, YouTube id, year or 0, how known it is (10 × log2 of the listeners), seconds or 0], best known first */
+  songs: [string, number[], string, number, number, number][];
+  dims: number;
+  /** `dims` numbers per artist. */
+  vec: Int8Array;
 }
 export type Song = Catalog['songs'][number];
-/** Per trait (g:rock, a:artist, y:1980, l:1860): how often kept, how often heard. */
-export type Taste = Record<string, [number, number]>;
-export const SONGS_URL = 'https://everythingyouneed.dev/tools/listen-together/swipe/songs.json';
+/** What someone chose, oldest first: the YouTube id, and whether it was kept. */
+export type Choices = [string, boolean][];
+export interface Pick { song: Song; /** The artist you kept that this looks like most. Empty: something new. */ like: string }
+export const SONGS_URL = 'https://everythingyouneed.dev/tools/listen-together/swipe/';
 
-const WEIGHT: Record<string, number> = { g: 1.5, a: 1.1, y: 0.7, l: 0.5 };
-const logit = (p: number) => Math.log(p / (1 - p));
+/** How far likes reach: with 0.62, half of a like is left at an angle of about 43 degrees. */
+const REACH = 0.62;
+const WAVES = 96;
+const SPREAD = 0.13;
+const NOISE = 0.2;
+/** Artists that count at most, or a card takes too long. The last ones chosen stay. */
+const MOST = 260;
 
-export function traits(c: Catalog, s: Song): string[] {
-  return [
-    ...s[4].map((g) => `g:${c.genres[g]}`),
-    ...s[1].slice(0, 2).map((a) => `a:${c.artists[a]}`),
-    ...(s[3] ? [`y:${Math.floor(s[3] / 10) * 10}`] : []),
-    ...(s[6] ? [`l:${s[6]}`] : []),
-  ];
-}
-/** The share of songs this person keeps. */
-export function baseRate(taste: Taste): number {
-  let yes = 0;
-  let all = 0;
-  for (const k in taste) if (k[0] === 'y') { yes += taste[k]![0]; all += taste[k]![1]; }
-  return (yes + 2) / (all + 5);
-}
-/** How much more than average this person keeps songs with this trait. Heard little = little opinion. */
-export function pull(taste: Taste, k: string, m: number): number {
-  const [yes, all] = taste[k] ?? [0, 0];
-  return all ? logit(Math.min(0.97, Math.max(0.03, (yes + 3 * m) / (all + 3)))) - logit(m) : 0;
-}
-export function score(c: Catalog, taste: Taste, s: Song, m = baseRate(taste)): number {
-  const sum: Record<string, number> = {};
-  const n: Record<string, number> = {};
-  for (const k of traits(c, s)) {
-    sum[k[0]!] = (sum[k[0]!] ?? 0) + pull(taste, k, m);
-    n[k[0]!] = (n[k[0]!] ?? 0) + 1;
+const normal = (random: () => number) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
+export class Taster {
+  private c: Catalog;
+  private random: () => number;
+  private x: Float32Array;
+  private waves: Float32Array;
+  private near = new Map<number, Float32Array>();
+  /** Per artist: kept, heard, when. */
+  private heard = new Map<number, [number, number, number]>();
+  private years = new Map<number, [number, number]>();
+  private yes = 0;
+  private all = 0;
+  private turn = 0;
+  private recent: number[] = [];
+  private byId: Map<string, Song>;
+  /** Chosen before, and not in the songs we have so far. */
+  private later = new Map<string, boolean>();
+  readonly seen = new Set<string>();
+
+  constructor(c: Catalog, choices: Choices = [], genres: readonly string[] = [], random: () => number = Math.random) {
+    this.c = c; this.random = random;
+    const n = c.artists.length, d = c.dims;
+    this.x = new Float32Array(n * d);
+    for (let i = 0; i < this.x.length; i++) this.x[i] = c.vec[i]! / 127;
+    // Waves over the points, to draw a random landscape from (random Fourier features).
+    const w = new Float32Array(WAVES * d), b = new Float32Array(WAVES);
+    for (let i = 0; i < w.length; i++) w[i] = normal(random) / REACH;
+    for (let k = 0; k < WAVES; k++) b[k] = random() * 2 * Math.PI;
+    this.waves = new Float32Array(n * WAVES);
+    for (let a = 0; a < n; a++) for (let k = 0; k < WAVES; k++) {
+      let s = b[k]!;
+      for (let i = 0; i < d; i++) s += this.x[a * d + i]! * w[k * d + i]!;
+      this.waves[a * WAVES + k] = Math.cos(s);
+    }
+    this.byId = new Map(c.songs.map((s) => [s[2], s]));
+    // Genres someone chose at the start: as if they kept a few well-known artists of each.
+    for (const g of genres) {
+      const at = c.genres.indexOf(g), who = new Set<number>();
+      for (const s of c.songs) { if (c.artists[s[1][0]!]![1].slice(0, 3).includes(at)) who.add(s[1][0]!); if (who.size >= 6) break; }
+      for (const a of who) this.heard.set(a, [0.6, 0.6, 0]);
+    }
+    this.remember(choices);
   }
-  let out = Math.log(Math.max(1, s[5])) * 0.22; // well-known songs a little sooner
-  for (const k in sum) out += (WEIGHT[k]! * sum[k]!) / Math.sqrt(n[k]!);
-  return out;
-}
-/** Every sixth card is something different, or you keep hearing the same. */
-export function pickSong(c: Catalog, taste: Taste, seen: ReadonlySet<string>, recentArtists: number[], turn: number, random = Math.random): Song | null {
-  const last = new Set(recentArtists.slice(-10));
-  const left = c.songs.filter((s) => !seen.has(s[2]));
-  const calm = left.filter((s) => !s[1].some((a) => last.has(a)));
-  const pool = calm.length >= 30 ? calm : left;
-  if (!pool.length) return null;
-  const m = baseRate(taste);
-  const fresh = turn % 6 === 0 ? pool.filter((s) => s[4].every((g) => (taste[`g:${c.genres[g]}`]?.[1] ?? 0) < 2)).sort((a, b) => b[5] - a[5]).slice(0, 200) : [];
-  const use: [number, Song][] = fresh.length ? fresh.map((s) => [0, s]) : pool.map((s): [number, Song] => [score(c, taste, s, m), s]).sort((a, b) => b[0] - a[0]).slice(0, 60);
-  const top = use[0]![0];
-  let sum = 0;
-  const steps = use.map(([v]) => (sum += Math.exp((v - top) / 0.45)));
-  const at = random() * sum;
-  return (use[steps.findIndex((x) => x >= at)] ?? use[0]!)[1];
-}
-export function learn(c: Catalog, taste: Taste, s: Song, yes: boolean): Taste {
-  const out = { ...taste };
-  for (const k of traits(c, s)) {
-    const [a, b] = out[k] ?? [0, 0];
-    out[k] = [a + (yes ? 1 : 0), b + 1];
+  /** What someone chose before, or on another device. */
+  remember(choices: Choices): void {
+    for (const [id, yes] of choices) {
+      if (this.seen.has(id)) continue;
+      const s = this.byId.get(id);
+      this.seen.add(id);
+      if (s) this.learn(s, yes); else this.later.set(id, yes);
+    }
+    this.recent = this.recent.slice(-8);
   }
-  return out;
+  /** Songs that came in later (the longer list). */
+  add(songs: Song[]): void {
+    const { recent } = this;
+    for (const s of songs) if (!this.byId.has(s[2])) {
+      this.c.songs.push(s); this.byId.set(s[2], s);
+      const yes = this.later.get(s[2]);
+      if (yes !== undefined) { this.recent = []; this.learn(s, yes); this.later.delete(s[2]); }
+    }
+    this.recent = recent;
+  }
+
+  learn(s: Song, yes: boolean, by = 1): void {
+    const a = s[1][0]!, h = this.heard.get(a) ?? [0, 0, 0], y = s[3] ? Math.floor(s[3] / 10) : 0, e = this.years.get(y) ?? [0, 0];
+    this.heard.set(a, [Math.max(0, h[0] + (yes ? by : 0)), Math.max(0, h[1] + by), ++this.turn]);
+    this.years.set(y, [Math.max(0, e[0] + (yes ? by : 0)), Math.max(0, e[1] + by)]);
+    if (this.heard.get(a)![1] < 0.01) this.heard.delete(a);
+    this.yes += yes ? by : 0; this.all += by;
+    if (by > 0) { this.seen.add(s[2]); this.recent.push(a); } else { this.seen.delete(s[2]); this.recent.pop(); }
+  }
+  private column(a: number): Float32Array {
+    let out = this.near.get(a);
+    if (!out) {
+      const n = this.c.artists.length, d = this.c.dims, x = this.x;
+      out = new Float32Array(n);
+      for (let j = 0; j < n; j++) {
+        let s = 0;
+        for (let i = 0; i < d; i++) { const v = x[a * d + i]! - x[j * d + i]!; s += v * v; }
+        out[j] = Math.exp(-s / (2 * REACH * REACH));
+      }
+      out[a] = 1;
+      this.near.set(a, out);
+    }
+    return out;
+  }
+  /** One landscape that fits what we know: how much this person would like each artist. */
+  private landscape(): Float32Array {
+    const n = this.c.artists.length, out = new Float32Array(n), w = Array.from({ length: WAVES }, () => normal(this.random) * Math.sqrt((2 * SPREAD) / WAVES));
+    for (let a = 0; a < n; a++) { let s = 0; for (let k = 0; k < WAVES; k++) s += this.waves[a * WAVES + k]! * w[k]!; out[a] = s; }
+    const who = [...this.heard].sort((p, q) => q[1][2] - p[1][2]).slice(0, MOST), m = who.length;
+    if (!m) return out;
+    const base = (this.yes + 1) / (this.all + 3), cols = who.map(([a]) => this.column(a));
+    // Solve (K + noise) z = what we saw − this landscape, with Cholesky.
+    const K = new Float64Array(m * m), z = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      const [a, [yes, all]] = who[i]!, noise = NOISE / all;
+      z[i] = yes / all - base - out[a]! - normal(this.random) * Math.sqrt(noise);
+      for (let j = 0; j <= i; j++) K[i * m + j] = SPREAD * cols[i]![who[j]![0]]! + (i === j ? noise : 0);
+    }
+    for (let i = 0; i < m; i++) for (let j = 0; j <= i; j++) {
+      let s = K[i * m + j]!;
+      for (let k = 0; k < j; k++) s -= K[i * m + k]! * K[j * m + k]!;
+      K[i * m + j] = i === j ? Math.sqrt(Math.max(s, 1e-9)) : s / K[j * m + j]!;
+    }
+    for (let i = 0; i < m; i++) { let s = z[i]!; for (let k = 0; k < i; k++) s -= K[i * m + k]! * z[k]!; z[i] = s / K[i * m + i]!; }
+    for (let i = m - 1; i >= 0; i--) { let s = z[i]!; for (let k = i + 1; k < m; k++) s -= K[k * m + i]! * z[k]!; z[i] = s / K[i * m + i]!; }
+    for (let i = 0; i < m; i++) { const f = z[i]! * SPREAD, c = cols[i]!; for (let a = 0; a < n; a++) out[a]! += f * c[a]!; }
+    return out;
+  }
+  pick(): Pick | null {
+    const { songs } = this.c;
+    if (!songs.length) return null;
+    const f = this.landscape(), last = new Set(this.recent.slice(-8)), top = songs[0]![4], base = (this.yes + 1) / (this.all + 3);
+    // Someone new hears what most people know. That fades as we learn.
+    const known = 0.55 / (1 + this.all / 20) + 0.1;
+    const era = new Map([...this.years].filter(([y]) => y).map(([y, [yes, all]]) => [y, ((yes + 4 * base) / (all + 4) - base) * 0.35]));
+    let best: Song | null = null, high = -Infinity;
+    for (const calm of [true, false]) {
+      for (const s of songs) {
+        if (this.seen.has(s[2]) || (calm && s[1].some((a) => last.has(a)))) continue;
+        const v = f[s[1][0]!]! + (known * (s[4] - top)) / 100 + (era.get(Math.floor(s[3] / 10)) ?? 0) + this.random() * 0.03;
+        if (v > high) { high = v; best = s; }
+      }
+      if (best) break;
+    }
+    if (!best) return null;
+    const a = best[1][0]!;
+    let like = '', most = 0.42;
+    for (const [b, [yes, all]] of this.heard) if (b !== a && all && yes / all > 0.5) { const v = this.column(b)[a]!; if (v > most) { most = v; like = this.c.artists[b]![0]; } }
+    return { song: best, like: (this.heard.get(a)?.[0] ?? 0) >= 1 ? this.c.artists[a]![0] : like };
+  }
 }
-/** A YouTube id also plays on YouTube Music. The length is not known: the player tells it. */
+
+/** Puts the files of the website together. `more` can come later. */
+export function readCatalog(main: unknown, vec: ArrayBuffer): Catalog | null {
+  const m = main as { format?: number } & Catalog;
+  if (m?.format !== 2 || !Array.isArray(m.genres) || !Array.isArray(m.artists) || !Number.isInteger(m.dims) || vec.byteLength !== m.artists.length * m.dims) return null;
+  return { genres: m.genres, artists: m.artists, songs: readSongs(m), dims: m.dims, vec: new Int8Array(vec) };
+}
+export function readSongs(v: unknown): Song[] {
+  const list = (v as Catalog)?.songs;
+  return Array.isArray(list) ? list.filter((s) => Array.isArray(s) && typeof s[0] === 'string' && Array.isArray(s[1]) && s[1].length > 0 && /^[\w-]{11}$/.test(s[2])) : [];
+}
+export const artistsOf = (c: Catalog, s: Song): string[] => s[1].map((a) => c.artists[a]![0]);
+export const genresOf = (c: Catalog, s: Song): string[] => c.artists[s[1][0]!]![1].slice(0, 3).map((g) => c.genres[g]!);
+/** A YouTube id also plays on YouTube Music. */
 export function songTrack(c: Catalog, s: Song): Track {
-  return { key: `yt:${s[2]}`, title: s[0], artists: s[1].map((a) => c.artists[a]!), durationMs: 0, artwork: `https://i.ytimg.com/vi/${s[2]}/mqdefault.jpg`, ids: { ytmusic: s[2] } };
-}
-export function isCatalog(v: unknown): v is Catalog {
-  const c = v as Catalog;
-  return Array.isArray(c?.genres) && Array.isArray(c.artists) && Array.isArray(c.songs) && c.songs.length > 0 && c.songs.every((s) => Array.isArray(s) && typeof s[0] === 'string' && Array.isArray(s[1]) && /^[\w-]{11}$/.test(s[2]) && Array.isArray(s[4]));
+  return { key: `yt:${s[2]}`, title: s[0], artists: artistsOf(c, s), durationMs: 0, artwork: `https://i.ytimg.com/vi/${s[2]}/mqdefault.jpg`, ids: { ytmusic: s[2] } };
 }

@@ -20,6 +20,8 @@
   const view = $derived(embedded ? outerView : ownView);
   let settings = $state<Settings | null>(null);
   let showSettings = $state(false);
+  /** Started from the button on the first screen: the jam opens on the cards. */
+  let swipe = $state(false);
 
   /** Shown at the bottom, so users can see which version they run (e.g. after an update). */
   const version = browser.runtime.getManifest().version;
@@ -46,9 +48,9 @@
 {:else if showSettings}
   <SettingsView bind:settings onBack={() => (showSettings = false)} />
 {:else if inJam && view}
-  <Jam {view} {settings} onSettings={() => (showSettings = true)} />
+  <Jam {view} {settings} {swipe} onSettings={() => (showSettings = true)} />
 {:else}
-  <Home bind:settings {view} {site} onSettings={() => (showSettings = true)} />
+  <Home bind:settings {view} {site} onSwipe={(on) => (swipe = on)} onSettings={() => (showSettings = true)} />
 {/if}
 
 <p class="small muted" style="text-align:center;margin:6px 12px 10px">{t('privacy')} · v{version}</p>

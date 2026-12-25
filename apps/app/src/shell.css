@@ -54,3 +54,6 @@ body { overflow: hidden; }
   padding: 24px max(24px, calc(50vw - 200px)); background: var(--bg); }
 .shell .must strong { font-size: 24px; line-height: 1.2; }
 .shell .must p { margin: 0; }
+
+/* A phone has room: the same screens, a little bigger. */
+.shell .jam { font-size: 15px; } .shell .jam .go-swipe.hero { min-height: 250px; } .shell .tabs button { min-height: 58px; font-size: 12.5px; }

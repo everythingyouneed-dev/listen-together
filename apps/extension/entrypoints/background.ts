@@ -106,7 +106,7 @@ export default defineBackground(() => {
         const tabs = await browser.tabs.query({ url: 'https://music.youtube.com/*' });
         if (tabs.length) return true;
         const url = msg.videoId ? `https://music.youtube.com/watch?v=${msg.videoId}` : 'https://music.youtube.com/';
-        await browser.tabs.create({ url, active: true });
+        await browser.tabs.create({ url, active: !msg.quiet });
         return true;
       }
     }

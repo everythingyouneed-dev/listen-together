@@ -11,6 +11,7 @@ import { browser } from './shim/browser';
 import { at } from './i18n';
 import { syncPassName } from './pass-name';
 import { keepSpotify } from './pass-spotify';
+import { keepSwipe } from './pass-swipe';
 import { toBg, toEngine } from '@/lib/rpc';
 import Shell from './Shell.svelte';
 import '@/lib/ui/style.css';
@@ -55,7 +56,7 @@ async function boot() {
   if (import.meta.env.DEV || localStorage.getItem('lt-debug')) Object.assign(window, { __lt: { toBg, toEngine } });
 
   void syncPassName();
-  if (native.os === 'android') keepSpotify();
+  if (native.os === 'android') { keepSpotify(); keepSwipe(); }
   mount(Shell, { target: document.getElementById('app')! });
   await native.init();
   await restorePlayers((await loadSettings()).platform);

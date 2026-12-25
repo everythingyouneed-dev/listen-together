@@ -180,7 +180,7 @@ export async function restorePlayers(platform: 'ytmusic' | 'spotify' | undefined
 }
 
 /** Shows a player: YouTube Music in the app, or starts the Spotify app. */
-export async function showPlayer(kind: PlayerKind, url?: string) {
+export async function showPlayer(kind: PlayerKind, url?: string, front = true) {
   if (kind === 'sp') {
     native().openSpotifyApp(spotifyTrackId(url));
   } else {
@@ -188,7 +188,7 @@ export async function showPlayer(kind: PlayerKind, url?: string) {
     if (!open.has(kind) || url) await native().openPlayer(kind, url);
     markOpen(kind);
   }
-  playerEvents.onShow.forEach((cb) => cb(kind));
+  if (front) playerEvents.onShow.forEach((cb) => cb(kind));
 }
 
 /** browser.tabs for the extension code. */
@@ -204,7 +204,7 @@ export const tabs = {
       if (o.url) native().openExternal(o.url);
       return { id: -1 };
     }
-    await showPlayer(kind, o.url);
+    await showPlayer(kind, o.url, o.active !== false);
     return { id: TAB_ID[kind] };
   },
   async sendMessage(tabId: number, msg: TabRequest): Promise<unknown> {
