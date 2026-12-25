@@ -34,6 +34,9 @@
   // svelte-ignore state_referenced_locally
   let swiping = $state(swipe);
 
+  /** Swiping opens YouTube Music by itself. Only when that takes long, the user has to do something. */
+  let slow = $state(false);
+
   const s = $derived(view.state);
   const me = $derived(s?.members.find((m) => m.id === view.myId));
   const isHost = $derived(view.role === 'host');
@@ -106,6 +109,17 @@
     }
   });
 
+  const loading = $derived(swiping && !slow && !view.player.notFound && (view.phase === 'starting' || view.player.status === 'no-player'));
+  const ready = $derived(view.player.status === 'ready');
+  $effect(() => {
+    if (ready) slow = false;
+  });
+  $effect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => (slow = true), 15_000);
+    return () => clearTimeout(timer);
+  });
+
   const platformColor = (m: Member) => (m.platform === 'spotify' ? '#1DB954' : '#FF0033');
   const artists = (tr: Track) => tr.artists.join(', ');
 </script>
@@ -124,7 +138,7 @@
   <button onclick={() => toEngine({ type: 'leave' })}>{isHost ? t('endJam') : t('leave')}</button>
 </div>
 
-{#if view.phase === 'connecting' || view.phase === 'starting'}
+{#if !loading && (view.phase === 'connecting' || view.phase === 'starting')}
   <div class="banner warn col" style="align-items:flex-start">
     <strong>{t('connecting')}</strong>
     <span>{t('connectingHint')} ({view.relays} {t('relays')})</span>
@@ -133,7 +147,7 @@
   <div class="banner warn">{t('reconnecting')}</div>
 {/if}
 
-{#if playerHint && view.phase === 'connected'}
+{#if playerHint && !loading && view.phase === 'connected'}
   <div class="banner warn">
     <span class="grow">{playerHint}</span>
     {#if view.player.status === 'no-player' && view.player.platform === 'ytmusic'}
@@ -162,7 +176,9 @@
 {/if}
 
 <!-- swipe: you choose what everyone hears, so you need to be allowed to -->
-{#if s && can('queueAdd') && can('skip')}
+{#if loading}
+  <div class="swipe-load" role="status"><i aria-hidden="true"></i><strong>{t('swipeLoad')}</strong></div>
+{:else if s && can('queueAdd') && can('skip')}
   {#if swiping && view.phase === 'connected' && !playerHint}<Swipe {view} onClose={() => (swiping = false)} />
   {:else if swiping}<div class="card muted">{t('swipeWait')}</div>
   {:else if view.phase === 'connected' && !playerHint}
@@ -170,7 +186,7 @@
   {/if}
 {/if}
 
-{#if !swiping || view.phase !== 'connected'}
+{#if !loading && (!swiping || view.phase !== 'connected')}
 <details class="card small" style="padding:8px 12px" open={view.phase !== 'connected'}>
   <summary class="muted" style="cursor:pointer">{t('connLog')} ({view.relays} {t('relays')})</summary>
   <pre style="white-space:pre-wrap;margin:6px 0 0;max-height:160px;overflow-y:auto;font-size:10.5px">{view.log.length ? view.log.join('\n') : '…'}</pre>
@@ -194,7 +210,7 @@
 
 {#if s && p}
   <!-- now playing -->
-  {#if !swiping || playerHint}<div class="card col">
+  {#if !swiping || (playerHint && !loading)}<div class="card col">
     {#if p.track}
       <div class="row">
         {#if p.track.artwork}<img class="art big" src={p.track.artwork} alt="" />{:else}<div class="art big"></div>{/if}
