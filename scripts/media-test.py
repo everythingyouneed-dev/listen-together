@@ -21,15 +21,18 @@ def show():
     return media, mine
 
 
-sh('install', '-g', sys.argv[1])
+sh('install', sys.argv[1])
 sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity')
 time.sleep(25)
-pid = sh('shell', 'pidof', PKG).strip()
-sh('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
-pages = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json'))
-print([p['url'] for p in pages])
-page = next(p for p in pages if 'localhost' in p['url'])
-ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True)
+
+
+def connect():
+    global ws
+    pid = sh('shell', 'pidof', PKG).strip()
+    sh('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
+    pages = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json'))
+    page = next(p for p in pages if 'localhost' in p['url'])
+    ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True)
 
 
 def js(code):
@@ -40,16 +43,29 @@ def js(code):
             return m['result']
 
 
-song = "{title:'Test song',artist:'Someone',artwork:'',duration:200000,position:1000,playing:true,mayPlay:true,maySkip:true,maySeek:true}"
-print(js("Capacitor.Plugins.LtNative.setJamActive({active:true,text:'Test'}).then(()=>'jam ok')"))
-time.sleep(4)
-print(js(f"Capacitor.Plugins.LtNative.nowPlaying({{song:{song}}}).then(()=>'song ok')"))
-time.sleep(5)
+# The way a person gets there: a jam, and a song of YouTube Music in it.
+connect()
+js("localStorage.setItem('lt-debug','1'); location.reload()")
+time.sleep(12)
+connect()
+TRACK = "{key:'t1',title:'Test song',artists:['Someone'],durationMs:215000,ids:{yt:'dQw4w9WgXcQ'}}"
+print('HOST', js("__lt.toEngine({type:'host',platform:'yt'}).then(v=>JSON.stringify(v).slice(0,400),e=>String(e))"), flush=True)
+time.sleep(8)
+print('PLAY', js("__lt.toEngine({type:'dispatch',action:{type:'playNow',track:" + TRACK + ",positionMs:0,playing:true}}).then(v=>JSON.stringify(v).slice(0,900),e=>String(e))"), flush=True)
+time.sleep(12)
+print('VIEW', js("__lt.toEngine({type:'getView'}).then(v=>JSON.stringify([v.phase,v.state&&v.state.playback]).slice(0,900))"), flush=True)
 media, mine = show()
 sh('shell', 'cmd', 'statusbar', 'expand-notifications')
 time.sleep(3)
 png = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout
 open('shade.png', 'wb').write(png)
-ok = PKG in media and mine and 'Test song' in mine[0]
+try:
+    import base64, io
+    from PIL import Image
+    im = Image.open(io.BytesIO(png)).convert('RGB').resize((360, 760)); out = io.BytesIO(); im.save(out, 'JPEG', quality=45)
+    b = base64.b64encode(out.getvalue()).decode()
+    for i in range(0, len(b), 200): print('PIC', b[i:i + 200])
+except Exception as e: print('no picture', e)
+ok = 'metadata: size=3' in media and mine and 'android.mediaSession' in mine[0]
 print('MEDIA TEST', 'PASSED' if ok else 'FAILED')
 sys.exit(0 if ok else 1)

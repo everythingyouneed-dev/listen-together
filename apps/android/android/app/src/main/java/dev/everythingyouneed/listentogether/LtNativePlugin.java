@@ -401,8 +401,10 @@ public class LtNativePlugin extends Plugin {
     @PluginMethod
     public void nowPlaying(PluginCall call) {
         JSObject song = call.getObject("song", null);
-        getActivity().runOnUiThread(() -> { JamService.play(song); call.resolve(); });
+        getActivity().runOnUiThread(() -> { JamService.play(getContext(), song); call.resolve(); });
     }
+    /** The app is in front again: then Android always allows it. */
+    @Override protected void handleOnResume() { super.handleOnResume(); JamService.again(getContext()); }
     private static LtNativePlugin current;
     @Override public void load() { current = this; }
     /** A button of the player outside the app. The app asks the jam. */
