@@ -27,12 +27,20 @@ time.sleep(25)
 
 
 def connect():
+    """The page needs a while to come up on a slow emulator."""
     global ws
-    pid = sh('shell', 'pidof', PKG).strip()
-    sh('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
-    pages = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json'))
-    page = next(p for p in pages if 'localhost' in p['url'])
-    ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True)
+    for left in range(30, -1, -1):
+        try:
+            pid = sh('shell', 'pidof', PKG).strip()
+            sh('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
+            pages = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json', timeout=10))
+            page = next(p for p in pages if 'localhost' in p['url'])
+            ws = websocket.create_connection(page['webSocketDebuggerUrl'], suppress_origin=True, timeout=60)
+            return
+        except Exception as e:
+            print('waiting', type(e).__name__, flush=True)
+            if not left: raise
+            time.sleep(4)
 
 
 def js(code):
