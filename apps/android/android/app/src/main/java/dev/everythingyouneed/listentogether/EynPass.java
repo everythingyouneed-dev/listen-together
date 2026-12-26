@@ -73,6 +73,21 @@ public class EynPass extends Plugin {
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (java.io.FileNotFoundException e) { throw new IOException("Your Pass has no save of this app"); }
     }
+    /** Which kinds of Health Connect the Pass gives this app, such as "sleep". Empty with an older Pass, or when the person did not turn it on. */
+    static java.util.List<String> health(Context c) {
+        try {
+            Bundle b = real(c) ? c.getContentResolver().call(AT, "status", null, null) : null; String s = b == null ? null : b.getString("health");
+            return s == null || s.isEmpty() ? java.util.Collections.emptyList() : java.util.Arrays.asList(s.split(" "));
+        } catch (RuntimeException e) { return java.util.Collections.emptyList(); }
+    }
+    /** What Health Connect knows, through the Pass, as JSON. `what`: "read" or "beats". A month at most. Never on the main thread. */
+    static String health(Context c, String what, long from, long to) throws IOException {
+        if (!real(c)) throw new IOException("EYN Pass is not on this phone");
+        Bundle x = new Bundle(); x.putLong("from", from); x.putLong("to", to); Bundle b;
+        try { b = c.getContentResolver().call(AT, "health", what, x); } catch (RuntimeException e) { throw new IOException(e.getMessage(), e); }
+        if (b == null || b.getString("text") == null) throw new IOException(b == null || b.getString("error") == null ? "EYN Pass does not answer" : b.getString("error"));
+        return b.getString("text");
+    }
     private Bundle ask(String method, String arg, Bundle extras) throws IOException {
         if (!real()) throw new IOException("EYN Pass is not on this phone");
         Bundle b = getContext().getContentResolver().call(AT, method, arg, extras);
