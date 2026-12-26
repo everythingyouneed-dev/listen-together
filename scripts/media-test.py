@@ -21,8 +21,8 @@ def show():
     return media, mine
 
 
-sh('install', sys.argv[1])
-sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity')
+print('INSTALL', sh('install', '-g', sys.argv[1]), flush=True)
+print('START', sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity'), flush=True)
 time.sleep(25)
 
 
@@ -39,6 +39,11 @@ def connect():
             return
         except Exception as e:
             print('waiting', type(e).__name__, flush=True)
+            if left == 24:
+                print('PID', sh('shell', 'pidof', PKG), 'SOCKETS', '\n'.join(x[-60:] for x in sh('shell', 'cat', '/proc/net/unix').splitlines() if 'devtools' in x), flush=True)
+                print('CRASH', sh('logcat', '-d', '-b', 'crash')[-4000:], flush=True)
+                print('FRONT', '\n'.join(x for x in sh('shell', 'dumpsys', 'activity', 'activities').splitlines() if 'ResumedActivity' in x), flush=True)
+                sh('shell', 'am', 'force-stop', PKG); sh('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity')
             if not left: raise
             time.sleep(4)
 
