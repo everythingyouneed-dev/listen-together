@@ -43,6 +43,8 @@ public class JamService extends Service {
      * Returns false when Android refused to start it.
      */
     static boolean start(Context ctx, String text) {
+        wanted = true;
+        line = text;
         if (running != null) {
             running.show(text);
             return true;
@@ -53,15 +55,22 @@ public class JamService extends Service {
             return true;
         } catch (RuntimeException e) {
             // ForegroundServiceStartNotAllowedException (Android 12+), app in the background.
+            android.util.Log.w("JamService", "Android did not start the player", e);
             return false;
         }
     }
 
+    /** What the app wants: a jam that is on, and the line under its name. Kept, so a service that could not start yet still comes. */
+    private static boolean wanted;
+    private static String line = "";
     /** null: nothing plays. */
-    static void play(com.getcapacitor.JSObject o) {
+    static void play(Context ctx, com.getcapacitor.JSObject o) {
         song = o;
         if (running != null) running.refresh();
+        else again(ctx);
     }
+    /** Android can refuse to start this while the app is not in front, or stop it to save power. The next song or the next look at the app brings it back. */
+    static void again(Context ctx) { if (wanted && running == null) start(ctx, line); }
     private void refresh() {
         if (now == null) now = new NowPlaying(this, () -> show(text));
         music = now.set(song);
@@ -69,6 +78,7 @@ public class JamService extends Service {
     }
 
     static void stop(Context ctx) {
+        wanted = false;
         song = null;
         ctx.stopService(new Intent(ctx, JamService.class));
     }
@@ -87,8 +97,9 @@ public class JamService extends Service {
         if (now == null) now = new NowPlaying(this, () -> show(this.text));
         music = now.set(song);
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(text), type);
+        // From here on songs reach it, also when Android is slow to show it.
         running = this;
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this.text), type);
         acquireLocks();
         return START_NOT_STICKY;
     }
