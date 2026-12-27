@@ -14,8 +14,10 @@ import type { EngineView, Track } from '@lt/core';
 import type { TabRequest, YtCandidate, YtReport } from '@/lib/messages';
 import { toEngine } from '@/lib/rpc';
 import { errorText, t } from '@/lib/i18n';
+import { at } from './i18n';
 import { native, type PlayerKind } from './native';
 import type { MediaButton } from './native/types';
+import { Phone } from './phone';
 import { dispatch } from './shim/browser';
 
 export const TAB_ID: Record<PlayerKind, number> = { yt: 1, sp: 2 };
@@ -41,6 +43,8 @@ export const playerEvents = {
   onJam: new Set<(active: boolean) => void>(),
   /** What YouTube Music plays, also without a jam. */
   onReport: new Set<(report: YtReport) => void>(),
+  /** The jam plays in the YouTube Music app of the phone, or not anymore. */
+  onPhone: new Set<(app: string) => void>(),
 };
 
 const open = new Set<PlayerKind>();
@@ -94,9 +98,51 @@ function tell(kind: PlayerKind, cmd: string, args: Record<string, unknown> = {})
   native().sendToPlayer(kind, { source: 'lt-content', id: 0, cmd, ...args });
 }
 
+// ---- the YouTube Music app of the phone (see phone.ts)
+const APP_KEY = 'lt-music-app';
+let phoneApp = '';
+/** The package name of the app that plays, or ''. */
+export const usedApp = (): string => phoneApp;
+/** Swiping starts another song every few seconds. That is what our own player is for. */
+const onPhone = () => !!phoneApp && !lastView?.solo;
+const phone = new Phone({
+  start: (way, song) => {
+    if (way === 'ask') playerEvents.onToast.forEach((cb) => cb(at('phAsk')));
+    return native().music?.start(way, song) ?? Promise.resolve(false);
+  },
+  press: (cmd, positionMs) => native().music?.press(cmd, positionMs),
+  search: async (query) => {
+    const r = await call('yt', 'search', { query });
+    if (!Array.isArray(r)) throw new Error('ytmusic-not-ready');
+    return r as YtCandidate[];
+  },
+  trackOf: (id) => [lastView?.state?.playback.track, ...(lastView?.state?.queue ?? []).map((q) => q.track)].find((x) => x?.ids.ytmusic === id) ?? undefined,
+  report: (report) => void (onPhone() && dispatch({ to: 'engine', type: 'ytReport', report }, { tab: { id: TAB_ID.yt } })),
+});
+export const phoneState = () => phone.state;
+let ticking: ReturnType<typeof setInterval> | undefined;
+/** The jam plays in this app from now on. '': in our own player again. */
+export async function usePhoneApp(app: string) {
+  const m = native().music;
+  if (!m) return;
+  phoneApp = app;
+  if (app) localStorage.setItem(APP_KEY, app); else localStorage.removeItem(APP_KEY);
+  phone.reset();
+  clearInterval(ticking);
+  await m.use(app || null);
+  if (app) {
+    // Songs are looked up in the page, so it has to be there. It stays silent.
+    await showPlayer('yt', undefined, false);
+    tell('yt', 'pause');
+    ticking = setInterval(() => phone.tell(), 1000);
+  }
+  playerEvents.onPhone.forEach((cb) => cb(app));
+}
+
 /** A button of the system while there is no jam: straight to YouTube Music. */
 export function press(b: MediaButton) {
-  if (open.has('yt')) tell('yt', b.action, { positionMs: b.positionMs ?? 0 });
+  if (onPhone()) native().music?.press(b.action, b.positionMs);
+  else if (open.has('yt')) tell('yt', b.action, { positionMs: b.positionMs ?? 0 });
 }
 
 /** The YT Music bridge routes its own queue/next buttons to the jam while one runs. */
@@ -109,6 +155,11 @@ function onBridge(kind: PlayerKind, d: BridgeMessage) {
     waiting.get(d.id)?.({ result: d.result, error: d.error });
     waiting.delete(d.id);
   } else if (d.type === 'report' && d.report) {
+    if (kind === 'yt' && onPhone()) {
+      // Two players at once: the page is only here to look songs up.
+      if ((d.report as YtReport).playing) tell('yt', 'pause');
+      return;
+    }
     if (kind === 'yt') playerEvents.onReport.forEach((cb) => cb(d.report as YtReport));
     void dispatch({ to: 'engine', type: kind === 'yt' ? 'ytReport' : 'spReport', report: d.report as YtReport }, { tab: { id: TAB_ID[kind] } });
   } else if (d.type === 'ready' && kind === 'yt') {
@@ -142,6 +193,7 @@ async function onNative(d: BridgeMessage) {
 
 /** Starts relaying. Call after loadNative(). */
 export function startPlayers() {
+  native().music?.onState((s) => phone.hear(s));
   native().onPlayerEvent((kind, ev) => {
     if (ev.type === 'opened') markOpen(kind);
     else if (ev.type === 'closed') markClosed(kind);
@@ -182,6 +234,8 @@ function remember(kind: PlayerKind) {
  * music first, and a site that is still loading would lose that race.
  */
 export async function restorePlayers(platform: 'ytmusic' | 'spotify' | undefined) {
+  const app = localStorage.getItem(APP_KEY);
+  if (app && native().music && platform !== 'spotify') return usePhoneApp(app);
   // Spotify plays in its own app: only YouTube Music has a player to reopen,
   // and not when the user listens on Spotify (see above).
   if (open.has('yt') || platform === 'spotify' || !remembered().includes('yt')) return;
@@ -194,6 +248,8 @@ export async function showPlayer(kind: PlayerKind, url?: string, front = true) {
     native().openSpotifyApp(spotifyTrackId(url));
   } else {
     remember(kind);
+    const app = localStorage.getItem(APP_KEY);
+    if (front && app && !phoneApp && native().music) await usePhoneApp(app);
     if (!open.has(kind) || url) await native().openPlayer(kind, url);
     markOpen(kind);
   }
@@ -223,6 +279,18 @@ export const tabs = {
     // `id` is the bridge's request id, so the track id travels as `id_`.
     const { id: trackId, ...args } = rest as Record<string, unknown>;
     if (trackId !== undefined) args.id_ = trackId;
+    if (kind === 'yt' && onPhone() && cmd !== 'search') {
+      const ms = Number(args.positionMs) || 0;
+      try {
+        if (cmd === 'load') await phone.load(String(trackId), ms, !!args.playing);
+        else if (cmd === 'play') phone.play();
+        else if (cmd === 'pause') phone.pause();
+        else if (cmd === 'seek') phone.seek(ms);
+        return true;
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
+    }
     return call(kind, cmd, args);
   },
 };

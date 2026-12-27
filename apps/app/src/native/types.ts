@@ -49,6 +49,32 @@ export interface AppUpdate {
 export interface Song { title: string; artist: string; artwork: string; position: number; duration: number; playing: boolean; mayPlay: boolean; maySkip: boolean; maySeek: boolean }
 export interface MediaButton { action: 'play' | 'pause' | 'next' | 'prev' | 'seek'; positionMs?: number }
 
+/** What the music app on the phone plays. Position: at the moment this was told. */
+export interface MusicState { title: string; artist: string; album: string; durationMs: number; positionMs: number; playing: boolean }
+/** How to start one song in it. ask: a notification to tap on. */
+export type StartWay = 'uri' | 'search' | 'open' | 'ask';
+export interface MusicSetup {
+  /** Notification access: without it Android shows us no player. */
+  allowed: boolean;
+  /** May open the music app while this one is in the background. */
+  over: boolean;
+  /** The apps on this phone that open links of YouTube Music. */
+  apps: { id: string; name: string; icon: string }[];
+}
+/** Android: the player of another app. See MusicApps.java and phone.ts. */
+export interface PhoneMusic {
+  setup(): Promise<MusicSetup>;
+  /** Listens to this app from now on. null: to nothing. */
+  use(app: string | null): Promise<void>;
+  press(cmd: 'play' | 'pause' | 'next' | 'prev' | 'seek', positionMs?: number): void;
+  start(way: StartWay, song: { id: string; title: string; artist: string }): Promise<boolean>;
+  /** A screen of Android: the access, opening over other apps, or the details of this app. */
+  ask(what: 'access' | 'over' | 'info'): void;
+  /** Shows the music app. */
+  show(): void;
+  onState(cb: (s: MusicState | null) => void): void;
+}
+
 export interface Native {
   readonly platform: 'electron' | 'android' | 'web';
   readonly os: 'linux' | 'windows' | 'mac' | 'android' | 'other';
@@ -81,6 +107,8 @@ export interface Native {
   nowPlaying?(song: Song | null): void;
   /** A button of that player, or of headphones. */
   onMedia?(cb: (b: MediaButton) => void): void;
+  /** Android: playing in the YouTube Music app of the phone. */
+  music?: PhoneMusic;
   /** Jam links opened from elsewhere (listentogether:// or the join page). */
   onDeepLink(cb: (url: string) => void): void;
   /** Android back button. */

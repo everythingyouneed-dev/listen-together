@@ -10,8 +10,9 @@
   import { toBg } from '@/lib/rpc';
   import { native, type PlayerKind } from './native';
   import type { AppUpdate } from './native/types';
-  import { HOME, openPlayers, playerEvents, showPlayer } from './players';
+  import { HOME, openPlayers, playerEvents, showPlayer, usedApp } from './players';
   import { at } from './i18n';
+  import PhoneCard from './PhoneCard.svelte';
   import SpotifyPanel from './SpotifyPanel.svelte';
 
   const n = native();
@@ -29,13 +30,16 @@
   let update = $state<AppUpdate | null>(null);
   let hiddenUpdate = $state('');
   let jam = $state(false);
+  /** The jam plays in the YouTube Music app of the phone. */
+  let phone = $state(usedApp());
+  let setup = $state(false);
   /** The app stays shut until it is updated, but never in the middle of a jam. */
   const blocked = $derived(!!update?.required && !jam);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const current = $derived<PlayerKind | null>(wide ? side : tab === 'jam' ? null : tab);
   /** The embedded player on screen. Only YouTube Music is one: Spotify plays in its own app. */
-  const shown = $derived<PlayerKind | null>(current === 'yt' && open.includes('yt') ? 'yt' : null);
+  const shown = $derived<PlayerKind | null>(current === 'yt' && !phone && open.includes('yt') ? 'yt' : null);
 
   function layout() {
     if (!shown || !area || blocked) return n.setLayout(null, null);
@@ -67,6 +71,7 @@
   function back() {
     if (blocked) n.minimize();
     else if (!wide && tab !== 'jam') {
+      if (!shown) { tab = 'jam'; return; }
       void n.playerBack(tab).then((went) => {
         if (!went) tab = 'jam';
       });
@@ -76,6 +81,7 @@
   onMount(() => {
     const onOpen = (s: ReadonlySet<PlayerKind>) => (open = [...s]);
     const onShow = (k: PlayerKind) => select(k);
+    const onPhone = (app: string) => { phone = app; setup = false; };
     const onJam = (active: boolean) => (jam = active);
     const onToast = (text: string) => {
       toast = text;
@@ -86,6 +92,7 @@
     playerEvents.onShow.add(onShow);
     playerEvents.onToast.add(onToast);
     playerEvents.onJam.add(onJam);
+    playerEvents.onPhone.add(onPhone);
 
     const ro = new ResizeObserver(() => layout());
     if (area) ro.observe(area);
@@ -105,6 +112,7 @@
       playerEvents.onShow.delete(onShow);
       playerEvents.onToast.delete(onToast);
       playerEvents.onJam.delete(onJam);
+      playerEvents.onPhone.delete(onPhone);
       ro.disconnect();
       window.removeEventListener('resize', layout);
     };
@@ -155,9 +163,11 @@
         {/if}
       </div>
     {/if}
-    <div class="area" class:scroll={current === 'sp'} bind:this={area}>
+    <div class="area" class:scroll={current === 'sp' || (current === 'yt' && !!(phone || setup) && !shown)} bind:this={area}>
       {#if current === 'sp'}
         <SpotifyPanel local={open.includes('sp')} />
+      {:else if current === 'yt' && !shown && (phone || setup)}
+        <div class="sp-panel"><PhoneCard /></div>
       {:else if !shown && current}
         <div class="placeholder">
           <div class="logo-big" style="background:{color[current]}">▶</div>
@@ -165,6 +175,7 @@
           {#if n.hasPlayers}
             <span class="small muted">{at('ytHint')}</span>
             <button class="primary" onclick={() => openHere(current!)}>{at('open')} {label(current)}</button>
+            {#if n.music && current === 'yt'}<button class="ghost" onclick={() => (setup = true)}>{at('phPlaceholder')}</button>{/if}
           {:else}
             <span class="small muted">{at('noPlayers')}</span>
           {/if}

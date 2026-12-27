@@ -10,4 +10,7 @@
     <string name="media_pause">Pause</string>
     <string name="media_next">Next</string>
     <string name="media_prev">Previous</string>
+    <string name="music_access">Play the jam in your music app</string>
+    <string name="ask_channel">Songs to start yourself</string>
+    <string name="ask_title">Tap to play the next song</string>
 </resources>
