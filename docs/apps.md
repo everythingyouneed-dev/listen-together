@@ -56,8 +56,10 @@ Run `npm run check` (it type-checks the apps against the extension code too).
 - It loads the **desktop** site, with a desktop Chrome user agent and
   matching client hints. That is the site the bridge is written for, it keeps
   playing in the background, and Google's sign-in accepts it.
-- While a jam runs, a foreground service (with a notification) keeps the app
-  alive, with a wake lock and a Wi-Fi lock. The WebViews never tell their pages
+- While a jam runs or YouTube Music plays, a foreground service keeps the app
+  alive, with a wake lock and a Wi-Fi lock. Its notification is the player of
+  Android (`NowPlaying`). In a jam its buttons ask the jam, without a jam they go
+  straight to YouTube Music (`apps/app/src/alone.ts`). The WebViews never tell their pages
   they are hidden, so timers and playback keep running with the screen off.
 - Back button: goes back in the player, then to the jam, then sends the app to
   the background (it does not close it).

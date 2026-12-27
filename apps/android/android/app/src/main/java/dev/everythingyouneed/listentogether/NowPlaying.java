@@ -20,9 +20,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The song of the jam for Android: a media session. That gives the player in the notifications and on the lock screen, and
- * makes the buttons of headphones, a watch and a car work. A button does not touch a player: it goes to the app, which asks
- * the jam, so whoever may not skip does not skip here either.
+ * The song that plays, in a jam or not, for Android: a media session. That gives the player in the notifications and on the lock screen, and
+ * makes the buttons of headphones, a watch and a car work. A button does not touch a player: it goes to the app, which in a
+ * jam asks the jam, so whoever may not skip does not skip here either.
  */
 final class NowPlaying {
     static final String BUTTON = "button";
@@ -68,6 +68,7 @@ final class NowPlaying {
         session.setActive(true);
         return true;
     }
+    boolean playing() { return playing; }
     private void tell() {
         MediaMetadata.Builder m = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)

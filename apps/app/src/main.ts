@@ -4,8 +4,9 @@ import { can, positionAt, type Action, type EngineView } from '@lt/core';
 import type { Song } from './native/types';
 import type { UiMessage } from '@/lib/messages';
 import background from '@/entrypoints/background';
+import { Alone } from './alone';
 import { loadNative } from './native';
-import { onEngineView, playerEvents, restorePlayers, startPlayers } from './players';
+import { onEngineView, playerEvents, press, restorePlayers, startPlayers } from './players';
 import { loadSettings } from '@/lib/settings';
 import { applySpotifyShare, readSpotifyShare } from '@/lib/spotify-auth';
 import { browser } from './shim/browser';
@@ -52,7 +53,13 @@ async function boot() {
   let lastActive = false;
   let lastText = '';
   let lastSong = '';
-  native.onMedia?.((b) => void toEngine({ type: 'dispatch', action: (b.action === 'seek' ? { type: 'seek', positionMs: b.positionMs ?? 0 } : { type: b.action }) as Action }));
+  const alone = new Alone();
+  native.onMedia?.((b) => lastActive ? void toEngine({ type: 'dispatch', action: (b.action === 'seek' ? { type: 'seek', positionMs: b.positionMs ?? 0 } : { type: b.action }) as Action }) : press(b));
+  // Music without a jam belongs in the notifications just the same.
+  playerEvents.onReport.add((r) => {
+    const { song, changed } = alone.report(r);
+    if (!lastActive && changed) native.nowPlaying?.(song);
+  });
   browser.runtime.onMessage.addListener((msg: unknown) => {
     const m = msg as UiMessage;
     if (m?.to !== 'ui' || m.type !== 'view') return;
@@ -60,12 +67,15 @@ async function boot() {
     const active = m.view.phase !== 'idle' && m.view.phase !== 'ended';
     const text = active ? jamText(m.view) : '';
     if (active !== lastActive) playerEvents.onJam.forEach((cb) => cb(active));
+    // First the song, so the notification stays when the jam is over and the music goes on.
+    if (lastActive && !active) { lastSong = ''; native.nowPlaying?.(alone.current()); }
     if (active !== lastActive || text !== lastText) {
       lastActive = active;
       lastText = text;
       native.setJamActive(active, text);
     }
-    const song = active ? songOf(m.view) : null, p = m.view.state?.playback;
+    if (!active) return;
+    const song = songOf(m.view), p = m.view.state?.playback;
     // The position runs on by itself, so only tell when something really changed.
     const key = song ? JSON.stringify([{ ...song, position: 0 }, p?.positionMs, p?.updatedAt, Math.round(m.view.clockOffset / 1000)]) : '';
     if (key !== lastSong) { lastSong = key; native.nowPlaying?.(song); }
