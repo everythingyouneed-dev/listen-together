@@ -3,6 +3,19 @@
  * offset = hostClock - localClock. Samples with the lowest round-trip time
  * are the most trustworthy, so we take the median offset of the best ones.
  */
+
+/** Date.now() without its jumps: a phone that corrects its clock would otherwise move the music. */
+export class SteadyClock {
+  private base = Date.now() - performance.now();
+  now(): number {
+    return performance.now() + this.base;
+  }
+  /** What to add to Date.now() to get this clock. */
+  get ahead(): number {
+    return this.now() - Date.now();
+  }
+}
+
 export interface ClockSample {
   rtt: number;
   offset: number;
@@ -16,7 +29,10 @@ export class ClockSync {
   addSample(t0: number, t1: number, t2: number): void {
     const rtt = t2 - t0;
     if (rtt < 0) return;
-    this.samples.push({ rtt, offset: t1 - (t0 + rtt / 2) });
+    const sample = { rtt, offset: t1 - (t0 + rtt / 2) };
+    // An offset is at most half its round trip wrong. Further away than that: one of the two clocks jumped.
+    if (this.samples.length && Math.abs(sample.offset - this.offset) > (rtt + this.rtt) / 2 + 20) this.samples = [];
+    this.samples.push(sample);
     if (this.samples.length > this.maxSamples) this.samples.shift();
   }
 
@@ -38,7 +54,7 @@ export class ClockSync {
   }
 
   /** Current time on the host's clock. */
-  hostNow(localNow = Date.now()): number {
+  hostNow(localNow: number): number {
     return localNow + this.offset;
   }
 

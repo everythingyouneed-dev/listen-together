@@ -8,7 +8,6 @@ import type { BgCall } from '../engine-host';
 import type { TabRequest, Without, YtCandidate, YtReport } from '../messages';
 
 const STALE_MS = 5000;
-const LOAD_LATENCY_MS = 400;
 
 function toTrack(platform: Platform, c: YtCandidate): Track {
   return {
@@ -107,7 +106,7 @@ export class TabAdapter implements PlayerAdapter {
     return this.ad ? 'busy' : 'ready';
   }
 
-  private async cmd<T = unknown>(msg: Without<TabRequest, 'to' | 'type'>): Promise<T> {
+  protected async cmd<T = unknown>(msg: Without<TabRequest, 'to' | 'type'>): Promise<T> {
     if (this.tabId == null) throw new Error(`${this.platform}-no-tab`);
     const res = await this.bg<T | { error: string }>({ to: 'bg', type: 'toTab', tabId: this.tabId, msg: { to: 'tab', type: this.kind, ...msg } as TabRequest });
     if (res && typeof res === 'object' && 'error' in res) throw new Error(res.error);
@@ -115,7 +114,7 @@ export class TabAdapter implements PlayerAdapter {
   }
 
   async load(id: string, positionMs: number, playing: boolean): Promise<void> {
-    await this.cmd({ cmd: 'load', id, positionMs: positionMs + (playing ? LOAD_LATENCY_MS : 0), playing });
+    await this.cmd({ cmd: 'load', id, positionMs, playing });
   }
 
   async play(): Promise<void> {
@@ -164,6 +163,10 @@ export class TabAdapter implements PlayerAdapter {
 }
 
 export class YtMusicAdapter extends TabAdapter {
+  async setRate(rate: number): Promise<void> {
+    await this.cmd({ cmd: 'rate', rate });
+  }
+
   constructor(bg: BgCall, onStatus: () => void) {
     super('ytmusic', 'yt', bg, onStatus);
   }

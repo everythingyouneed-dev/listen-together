@@ -11,7 +11,7 @@ https://everythingyouneed.dev/tools/listen-together/join/#k7Qp2xVfL9mWz3RtYb8NcA
 - The host decides who may play/pause, skip, seek, add to the queue, and so on.
 - Not sure what to play? Swipe on songs: you hear a part, and what you keep goes in the queue. In a jam everyone hears it. The app has a big button for it on the first screen. The suggestions are worked out on your own device (`packages/core/src/swipe.ts`), from a list of about 45,000 songs of MusicBrainz, ListenBrainz and Wikidata (CC0), made every month on the server of the website. Swiping is just for you: no jam and nothing over the network, until you ask friends along (then the song and the queue stay). With EYN Pass, what you keep is the same in the app and on the website. You can also swipe [on the website](https://everythingyouneed.dev/tools/listen-together/swipe/), without the extension.
 - The [page on our website](https://everythingyouneed.dev/tools/listen-together/) is a control panel for the extension (Chrome and Edge).
-- WebRTC peer-to-peer. Signaling runs over public Nostr relays and is end-to-end encrypted with the key in the link.
+- WebRTC peer-to-peer. Signaling runs over public Nostr relays and is end-to-end encrypted with the key in the link. When two networks allow no direct connection, the jam itself goes over those relays too, encrypted the same way.
 
 ## Install
 

@@ -18,10 +18,19 @@ export const DEFAULT_RELAYS = [
   'wss://nostr.mom',
   'wss://relay.snort.social',
 ];
-const MAX_AGE_MS = 60_000;
+/** Clocks of devices differ, sometimes minutes. Relays keep nothing of this kind, so old messages hardly exist. */
+const MAX_AGE_MS = 15 * 60_000;
+/** Ask a relay for a sign of life this often. A phone that changes network leaves sockets that look open and are not. */
+const ALIVE_EVERY_MS = 45_000;
+const ALIVE_WAIT_MS = 10_000;
 
 export type SignalMessage =
-  | { type: 'hello'; from: string; ts: number }
+  /** relay: no direct connection is possible, so everything goes over the relays. */
+  | { type: 'hello'; from: string; relay?: boolean; ts: number }
+  /** The host agrees to that. */
+  | { type: 'link'; from: string; to: string; sid: string; ts: number }
+  /** A piece of what otherwise goes over the direct connection. */
+  | { type: 'data'; from: string; to: string; sid: string; n: number; part: number; parts: number; body: string; ts: number }
   | { type: 'offer'; from: string; to: string; sid: string; sdp: string; ts: number }
   | { type: 'answer'; from: string; to: string; sid: string; sdp: string; ts: number };
 
@@ -40,6 +49,7 @@ interface RelayConn {
   ws: WebSocket | null;
   retry: number;
   timer?: ReturnType<typeof setTimeout>;
+  heard: number;
 }
 
 export class NostrSignaling {
@@ -48,23 +58,64 @@ export class NostrSignaling {
   private conns: RelayConn[];
   private seen = new Set<string>();
   private subId = Math.random().toString(36).slice(2, 10);
-  private stopped = false;
+  private stopped = true;
+  private alive?: ReturnType<typeof setInterval>;
 
   constructor(private opts: SignalingOptions) {
-    this.conns = (opts.relays ?? DEFAULT_RELAYS).map((url) => ({ url, ws: null, retry: 0 }));
+    this.conns = (opts.relays ?? DEFAULT_RELAYS).map((url) => ({ url, ws: null, retry: 0, heard: 0 }));
   }
 
   start(): void {
     this.stopped = false;
-    for (const c of this.conns) this.connect(c);
+    for (const c of this.conns) if (!c.ws) { clearTimeout(c.timer); c.retry = 0; this.connect(c); }
+    clearInterval(this.alive);
+    this.alive = setInterval(() => this.check(), ALIVE_EVERY_MS);
+  }
+
+  /** The network changed: whatever is open now leads nowhere. */
+  refresh(): void {
+    if (this.stopped) return;
+    for (const c of this.conns) this.drop(c);
+    this.start();
+  }
+
+  private drop(c: RelayConn) {
+    const ws = c.ws;
+    c.ws = null;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try {
+      ws.close();
+    } catch {
+      /* was still opening */
+    }
+  }
+
+  private check() {
+    for (const c of this.conns) {
+      const ws = c.ws;
+      if (ws?.readyState !== WebSocket.OPEN) continue;
+      const asked = performance.now();
+      this.subscribe(ws);
+      setTimeout(() => {
+        if (c.ws !== ws || c.heard >= asked || this.stopped) return;
+        this.drop(c);
+        this.connect(c);
+        this.reportStatus();
+      }, ALIVE_WAIT_MS);
+    }
+  }
+
+  private subscribe(ws: WebSocket) {
+    ws.send(JSON.stringify(['REQ', this.subId, { kinds: [SIGNAL_KIND], '#t': [this.opts.keys.topic], since: Math.floor((Date.now() - MAX_AGE_MS) / 1000) }]));
   }
 
   stop(): void {
     this.stopped = true;
+    clearInterval(this.alive);
     for (const c of this.conns) {
       clearTimeout(c.timer);
-      c.ws?.close();
-      c.ws = null;
+      this.drop(c);
     }
     this.reportStatus();
   }
@@ -73,7 +124,8 @@ export class NostrSignaling {
     return this.conns.filter((c) => c.ws?.readyState === WebSocket.OPEN).length;
   }
 
-  async send(msg: Unsent<SignalMessage>): Promise<void> {
+  /** most: over how many relays. Finding each other uses all of them, a conversation does not have to. */
+  async send(msg: Unsent<SignalMessage>, most = Infinity): Promise<void> {
     const full = { ...msg, from: this.opts.peerId, ts: Date.now() };
     const content = await encrypt(this.opts.keys.key, full);
     const event = finalizeEvent(
@@ -86,9 +138,7 @@ export class NostrSignaling {
       this.sk,
     );
     const frame = JSON.stringify(['EVENT', event]);
-    for (const c of this.conns) {
-      if (c.ws?.readyState === WebSocket.OPEN) c.ws.send(frame);
-    }
+    for (const c of this.conns.filter((x) => x.ws?.readyState === WebSocket.OPEN).slice(0, most)) c.ws!.send(frame);
   }
 
   private reportStatus() {
@@ -106,11 +156,13 @@ export class NostrSignaling {
     c.ws = ws;
     ws.onopen = () => {
       c.retry = 0;
-      const filter = { kinds: [SIGNAL_KIND], '#t': [this.opts.keys.topic], since: Math.floor(Date.now() / 1000) - 30 };
-      ws.send(JSON.stringify(['REQ', this.subId, filter]));
+      this.subscribe(ws);
       this.reportStatus();
     };
-    ws.onmessage = (ev) => void this.handle(String(ev.data));
+    ws.onmessage = (ev) => {
+      c.heard = performance.now();
+      void this.handle(String(ev.data));
+    };
     ws.onclose = () => {
       if (c.ws === ws) c.ws = null;
       this.reportStatus();

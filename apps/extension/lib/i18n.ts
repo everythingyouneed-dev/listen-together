@@ -157,6 +157,11 @@ const en = {
   appLinkDenied: 'No permission given: nothing is shared.',
   appName: 'App name',
   appDescription: 'App description',
+  soundTitle: 'Your sound',
+  soundHint: 'In the same room, and is there an echo? Bluetooth and TVs are often a little late. Tap until you hear one song.',
+  soundEarly: 'Mine is too early',
+  soundLate: 'Mine is too late',
+  soundReset: 'Reset',
   ytSetup: 'YouTube Music works with any account (free or Premium). Keep a music.youtube.com tab open.',
   privacy: 'Peer-to-peer. No account, no server: the jam key only lives in the link.',
 };
@@ -319,6 +324,11 @@ const nl: Dict = {
   appLinkDenied: 'Geen toestemming gegeven: er wordt niets gedeeld.',
   appName: 'App-naam',
   appDescription: 'App-beschrijving',
+  soundTitle: 'Jouw geluid',
+  soundHint: 'Zit je in dezelfde kamer en hoor je een echo? Bluetooth en tv\'s zijn vaak wat te laat. Tik tot je één nummer hoort.',
+  soundEarly: 'Het mijne is te vroeg',
+  soundLate: 'Het mijne is te laat',
+  soundReset: 'Opnieuw instellen',
   ytSetup: 'YouTube Music werkt met elk account (gratis of Premium). Houd een music.youtube.com-tab open.',
   privacy: 'Peer-to-peer. Geen account, geen server: de sleutel van de jam zit alleen in de link.',
 };

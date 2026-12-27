@@ -47,7 +47,13 @@ export function createEngineHost(bg: BgCall) {
     profile: () => ({ name: settings?.name ?? 'Listener', platform: settings?.platform ?? 'ytmusic' }),
     adapter,
     onChange,
+    soundDelay: () => settings?.soundDelay ?? 0,
   });
+
+  // Wi-Fi to 4G, or back online: do not wait until every connection timed out.
+  const changed = () => engine.networkChanged();
+  globalThis.addEventListener?.('online', changed);
+  (globalThis.navigator as { connection?: EventTarget } | undefined)?.connection?.addEventListener?.('change', changed);
 
   const tabPlaying = new Map<string, boolean>();
   const jamActive = () => {

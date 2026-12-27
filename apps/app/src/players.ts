@@ -282,6 +282,8 @@ export const tabs = {
     if (kind === 'yt' && onPhone() && cmd !== 'search') {
       const ms = Number(args.positionMs) || 0;
       try {
+        // Another app plays at one speed.
+        if (cmd === 'rate') return { error: 'ytmusic-no-rate' };
         if (cmd === 'load') await phone.load(String(trackId), ms, !!args.playing);
         else if (cmd === 'play') phone.play();
         else if (cmd === 'pause') phone.pause();

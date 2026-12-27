@@ -20,20 +20,26 @@ Versions before 0.1.5 make links to `https://klaasvm.github.io/listen-together/#
 
 - Relays (default): `relay.damus.io`, `nos.lol`, `relay.primal.net`, `relay.nostr.band`, `nostr.mom`, `relay.snort.social`. Connect to all of them and drop duplicates by event id.
 - Each client generates a throwaway Nostr keypair for each session.
-- Subscribe: `["REQ", <sub>, {"kinds":[25050], "#t":[topic], "since": now-30}]`
+- Subscribe: `["REQ", <sub>, {"kinds":[25050], "#t":[topic], "since": now-900}]`. The same request again every 45 s: a relay that does not answer within 10 s gets a new socket
 - Publish: a signed event of kind `25050` (ephemeral) with tags `[["t", topic]]`. The content is `base64url(iv[12] || AES-GCM(key, iv, JSON(message)))`.
-- Ignore a message when it fails to decrypt, when it comes from yourself, when it is older than 60 s (`ts`), or when it has a `to` that is not your peer id.
+- Ignore a message when it fails to decrypt, when it comes from yourself, when `ts` is more than 15 minutes off (clocks of devices differ), or when it has a `to` that is not your peer id.
 
 Messages:
 
 | type     | fields                           | sent by                                    |
 |----------|----------------------------------|--------------------------------------------|
-| `hello`  | `from, ts`                       | guest, every 3 s until it is connected     |
+| `hello`  | `from, relay?, ts`               | guest, every 3 s until it is connected     |
 | `offer`  | `from, to, sid, sdp, ts`         | host, in reply to `hello`                  |
 | `answer` | `from, to, sid, sdp, ts`         | guest, in reply to `offer`                 |
+| `link`   | `from, to, sid, ts`              | host, in reply to a `hello` with `relay`   |
+| `data`   | `from, to, sid, n, part, parts, body, ts` | both, see "Without a direct connection" |
 
-ICE is non-trickle: wait until candidate gathering completes (at most 3 s), then send the full SDP.
+ICE is non-trickle: wait until candidate gathering completes, or 250 ms after the first `srflx` candidate (at most 3 s), then send the full SDP. The host sends the same offer again when a `hello` still comes 2.5 s later and there was no answer; the guest then sends the same answer again.
 STUN: `stun.l.google.com:19302`, `stun.cloudflare.com:3478`. No TURN.
+
+### Without a direct connection
+
+From 0.8.0. A guest that got an offer but has no open channel 4.5 s later adds `relay: true` to its `hello`. The host answers with `link` and a `sid`, and from then on both send what otherwise goes over the data channel as `data`, over two relays: `body` is a piece (at most 16 000 characters) of a JSON array of messages, `n` counts the arrays, `part` and `parts` the pieces. Arrays are handled in order; one that is missing 1.5 s after a later one is skipped. The guest keeps its relays open. The state is repeated every 15 s and pings go every 9 s, after a few quick ones. An older host ignores `relay`.
 
 ## 3. Data channel
 
@@ -57,8 +63,12 @@ STUN: `stun.l.google.com:19302`, `stun.cloudflare.com:3478`. No TURN.
 
 - `playback = { track, playing, positionMs, updatedAt }`. Here `updatedAt` is on the **host clock**.
 - Expected position: `positionMs + (hostNow - updatedAt)` while playing.
-- Clock offset (NTP style): `offset = t1 - (t0 + rtt/2)`. Use the median offset of the samples with the lowest RTT.
-- A guest corrects its player by seeking when the player drifts more than 1.5 s from the expected position. The host does the opposite: its player is the reference, so when it drifts (for example while buffering) the host moves the jam position to the player.
+- Clock offset (NTP style): `offset = t1 - (t0 + rtt/2)`. Use the median offset of the samples with the lowest RTT. A sample that differs more from it than both round trips can explain means that a clock jumped: start over. Clients use a clock that does not jump with corrections of the device.
+- **The host's player is the reference.** From 0.8.0 the host moves `playback` to what its player really does as soon as two reports agree that it is more than 25 ms off (small steps only when four agree).
+- A guest measures how far its player is off from its last reports. Up to 350 ms it plays at most 5% faster or slower until it is right (YouTube Music). Further away, or with a player that has one speed, it jumps, and learns from where it ends up how long that player needs. After three jumps for a song it waits at least 20 s for the next one.
+- What a player still plays right after the jam moved to another song is not something the user picked.
+- Nothing heard from the host for 9.5 s (25 s over the relays): the guest closes the link and looks for the host again. The host drops a silent guest after 40 s. When the device says that its network changed, both make new relay sockets at once.
+- `soundDelay` (a setting, not sent): how much later the sound comes out on this device than its player says.
 - When the user changes their own player (and the change was not caused by the client in the last 3.5 s), the client turns it into an action if the user has permission. Otherwise the client snaps the player back.
 - **Read-only host** (`state.hostReadOnly = true`, for example Spotify without Premium): the host's player can be watched but not controlled. The host copies whatever its player does into the state (track, play/pause, position). Permissions are locked to "host only", `setPermissions` is refused, and the host does not advance the queue itself. Clients must not offer controls that change the music.
 

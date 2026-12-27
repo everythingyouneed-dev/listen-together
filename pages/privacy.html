@@ -68,7 +68,7 @@
       <h2>What is shared with the people in your jam</h2>
       <p>
         While you are in a jam, the extension sends the other members, directly from browser to browser
-        (WebRTC, encrypted): your display name, which service you listen on, what is playing (song title,
+        when that is possible (WebRTC, encrypted): your display name, which service you listen on, what is playing (song title,
         artists, cover image link, song IDs, position, play/pause) and the jam's queue. Only people who
         have the jam link can join.
       </p>
@@ -80,6 +80,10 @@
           These messages are end-to-end encrypted with a key that only exists in the jam link
           (the part after <code>#</code>, which browsers never send to any server). The relays see only
           encrypted data, a random key made for that session, and your IP address, as any website does.
+        </li>
+        <li>
+          When your networks allow no direct connection, what is shared in the jam goes over two of those relays
+          instead, encrypted with that same key.
         </li>
         <li>
           Public STUN servers (Google, Cloudflare) help the browsers reach each other and see your IP address.
