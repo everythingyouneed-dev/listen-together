@@ -4,6 +4,8 @@ export interface Settings {
   name: string;
   platform: Platform;
   spotifyClientId: string;
+  /** How much later the sound comes out here than the player says, in ms (Bluetooth, a TV). */
+  soundDelay?: number;
 }
 
 /** Settings plus derived info the engine needs (it cannot read storage itself). */
@@ -76,6 +78,8 @@ export type TabRequest =
   | { to: 'tab'; type: 'yt' | 'sp'; cmd: 'load'; id: string; positionMs: number; playing: boolean }
   | { to: 'tab'; type: 'yt' | 'sp'; cmd: 'play' | 'pause' }
   | { to: 'tab'; type: 'yt' | 'sp'; cmd: 'seek'; positionMs: number }
+  /** A little faster or slower, to slide into step. Fails when the player cannot. */
+  | { to: 'tab'; type: 'yt'; cmd: 'rate'; rate: number }
   | { to: 'tab'; type: 'yt' | 'sp'; cmd: 'search'; query: string };
 
 /** Broadcast from the engine to open extension pages. */

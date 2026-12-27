@@ -14,12 +14,24 @@ export const DEFAULT_ICE: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 const GATHER_TIMEOUT_MS = 3000;
+/** Once we know our public address the rest hardly helps. A STUN server that does not answer would cost seconds here. */
+const GATHER_ENOUGH_MS = 250;
 const CONNECT_TIMEOUT_MS = 20_000;
+/** No direct connection this long after the first offer: also try over the relays. */
+const FALLBACK_MS = 4500;
+/** An offer or answer that got lost is sent again after this long. */
+const RESEND_MS = 2500;
 
 async function gathered(pc: RTCPeerConnection): Promise<string> {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, GATHER_TIMEOUT_MS);
+      let t = setTimeout(resolve, GATHER_TIMEOUT_MS), enough = false;
+      pc.addEventListener('icecandidate', (ev) => {
+        if (enough || !/ typ srflx/.test(ev.candidate?.candidate ?? '')) return;
+        enough = true;
+        clearTimeout(t);
+        t = setTimeout(resolve, GATHER_ENOUGH_MS);
+      });
       pc.addEventListener('icegatheringstatechange', () => {
         if (pc.iceGatheringState === 'complete') {
           clearTimeout(t);
@@ -31,7 +43,111 @@ async function gathered(pc: RTCPeerConnection): Promise<string> {
   return pc.localDescription!.sdp;
 }
 
-export class PeerLink {
+/** A conversation with one other member. */
+export interface Link {
+  readonly remoteId: string;
+  /** Over the relays: slower, so say less. */
+  readonly relayed: boolean;
+  onMessage: (msg: WireMessage) => void;
+  onClose: () => void;
+  readonly open: boolean;
+  send(msg: WireMessage): void;
+  close(): void;
+}
+
+/** A relay refuses events that are too big. */
+const PART_CHARS = 16_000;
+/** Messages that come together go together. */
+const BUNDLE_MS = 150;
+/** A piece that did not arrive this long after the next one is lost. */
+const LOST_MS = 1500;
+type Piece = Extract<SignalMessage, { type: 'data' }>;
+
+/**
+ * For two networks that let nobody in: the same messages, encrypted with the key of the jam, over the relays that already
+ * brought both together. Only when a direct connection does not work.
+ */
+export class RelayLink implements Link {
+  readonly relayed = true;
+  onMessage: (msg: WireMessage) => void = () => {};
+  onClose: () => void = () => {};
+  open = true;
+  private out: WireMessage[] = [];
+  private timer?: ReturnType<typeof setTimeout>;
+  private n = 0;
+  private next = 0;
+  private got = new Map<number, string[]>();
+  private skip?: ReturnType<typeof setTimeout>;
+
+  constructor(readonly remoteId: string, readonly sid: string, private post: (m: { type: 'data'; to: string; sid: string; n: number; part: number; parts: number; body: string }) => void) {}
+
+  send(msg: WireMessage): void {
+    if (!this.open) return;
+    this.out.push(msg);
+    // The clock is measured with these, so they cannot wait.
+    if (msg.t === 'ping' || msg.t === 'pong' || msg.t === 'bye') this.flush();
+    else this.timer ??= setTimeout(() => this.flush(), BUNDLE_MS);
+  }
+
+  private flush() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    // Of a state only the newest counts.
+    const last = this.out.map((m) => m.t).lastIndexOf('state');
+    const text = JSON.stringify(this.out.filter((m, i) => m.t !== 'state' || i === last));
+    this.out = [];
+    const parts = Math.ceil(text.length / PART_CHARS), n = this.n++;
+    for (let part = 0; part < parts; part++) this.post({ type: 'data', to: this.remoteId, sid: this.sid, n, part, parts, body: text.slice(part * PART_CHARS, (part + 1) * PART_CHARS) });
+  }
+
+  heard = 0;
+  receive(m: Piece): void {
+    this.heard = performance.now();
+    if (!this.open || m.n < this.next || !(m.parts > 0 && m.parts <= 40) || !(m.part >= 0 && m.part < m.parts)) return;
+    const all = this.got.get(m.n) ?? new Array<string>(m.parts);
+    all[m.part] = m.body;
+    this.got.set(m.n, all);
+    this.deliver();
+  }
+
+  private whole = (n: number): boolean => {
+    const all = this.got.get(n);
+    return !!all && Array.from(all).every((x) => typeof x === 'string');
+  };
+
+  private deliver() {
+    for (; this.whole(this.next); this.next++) {
+      const text = this.got.get(this.next)!.join('');
+      this.got.delete(this.next);
+      try {
+        for (const msg of JSON.parse(text) as WireMessage[]) this.onMessage(msg);
+      } catch {
+        /* ignore malformed */
+      }
+    }
+    clearTimeout(this.skip);
+    if (this.got.size) {
+      this.skip = setTimeout(() => {
+        const after = [...this.got.keys()].filter(this.whole).sort((a, b) => a - b)[0];
+        if (after === undefined) return;
+        for (const n of this.got.keys()) if (n < after) this.got.delete(n);
+        this.next = after;
+        this.deliver();
+      }, LOST_MS);
+    }
+  }
+
+  close(): void {
+    if (!this.open) return;
+    if (this.out.length) this.flush();
+    this.open = false;
+    clearTimeout(this.skip);
+    this.onClose();
+  }
+}
+
+export class PeerLink implements Link {
+  readonly relayed = false;
   onMessage: (msg: WireMessage) => void = () => {};
   onOpen: () => void = () => {};
   onClose: () => void = () => {};
@@ -116,7 +232,7 @@ export interface RoomOptions {
   relays?: string[];
   iceServers?: RTCIceServer[];
   /** A data channel to a peer is open. */
-  onPeer: (link: PeerLink) => void;
+  onPeer: (link: Link) => void;
   /** Diagnostics: what is happening during connection setup. */
   onLog?: (line: string) => void;
   onRelayStatus?: (connected: number) => void;
@@ -126,10 +242,17 @@ export interface RoomOptions {
  * Host: answers every `hello` with an offer.
  * Guest: sends `hello` until the host's offer arrives and the channel opens.
  */
+interface Pending { sid: string; link: PeerLink | null; at: number; /** What we sent, to send it again when it got lost. */ sdp?: string; sentAt?: number; answered?: boolean }
+
 export class Room {
   private signaling: NostrSignaling;
   /** One negotiation per remote peer; `link` is null while the offer/answer is being prepared. */
-  private pending = new Map<string, { sid: string; link: PeerLink | null; at: number }>();
+  private pending = new Map<string, Pending>();
+  /** Conversations over the relays, by the other member. */
+  private relayed = new Map<string, RelayLink>();
+  private told = new WeakSet<RelayLink>();
+  private firstOffer = 0;
+  private refreshed = 0;
   private hellosSent = 0;
   private relaysUp = 0;
   private helloTimer?: ReturnType<typeof setInterval>;
@@ -163,14 +286,29 @@ export class Room {
 
   stop(): void {
     clearInterval(this.helloTimer);
-    this.signaling.stop();
+    const links = [...this.relayed.values()];
+    this.relayed.clear();
+    for (const l of links) l.close();
+    // What was just said still has to be encrypted.
+    if (links.length) setTimeout(() => this.signaling.stop(), 300);
+    else this.signaling.stop();
     for (const p of this.pending.values()) p.link?.close();
     this.pending.clear();
   }
 
   /** Guest: call when the link to the host dropped, to look for it again. */
+  /** The network changed, or a link just died: do not trust the sockets. */
+  refresh(): void {
+    if (performance.now() - this.refreshed < 3000) return;
+    this.refreshed = performance.now();
+    this.signaling.refresh();
+  }
+
   reconnect(): void {
     this.connected = false;
+    this.firstOffer = 0;
+    for (const p of this.pending.values()) p.link?.close();
+    this.pending.clear();
     this.signaling.start();
     this.startHello();
   }
@@ -180,7 +318,8 @@ export class Room {
     const hello = () => {
       if (this.connected) return;
       if (this.hellosSent++ % 5 === 0) this.log(`hello sent (${this.hellosSent}) via ${this.signaling.connectedRelays} relays`);
-      void this.signaling.send({ type: 'hello' });
+      const relay = this.firstOffer > 0 && performance.now() - this.firstOffer > FALLBACK_MS;
+      void this.signaling.send(relay ? { type: 'hello', relay } : { type: 'hello' });
     };
     hello();
     this.helloTimer = setInterval(hello, 3000);
@@ -194,8 +333,19 @@ export class Room {
     return this.opts.iceServers ?? DEFAULT_ICE;
   }
 
-  private track(link: PeerLink, sid: string) {
-    this.pending.set(link.remoteId, { sid, link, at: Date.now() });
+  private relayLink(remoteId: string, sid: string): RelayLink {
+    const link = new RelayLink(remoteId, sid, (m) => void this.signaling.send(m, 2));
+    const gone = () => {
+      if (this.relayed.get(remoteId) === link) this.relayed.delete(remoteId);
+    };
+    // The engine sets its own onClose. This one comes along with it.
+    let own = () => {};
+    Object.defineProperty(link, 'onClose', { get: () => () => (gone(), own()), set: (f: () => void) => (own = f) });
+    return link;
+  }
+
+  private track(link: PeerLink, sid: string, sdp: string) {
+    this.pending.set(link.remoteId, { sid, link, at: Date.now(), sdp, sentAt: Date.now() });
     const short = link.remoteId.slice(0, 4);
     link.onLog = (l) => this.log(`[${short}] ${l}`);
     const timeout = setTimeout(() => {
@@ -209,6 +359,8 @@ export class Room {
       this.log(`[${short}] channel open`);
       this.pending.delete(link.remoteId);
       if (this.opts.role === 'guest') {
+        // The relays were faster. That works too.
+        if (this.connected) return link.close();
         this.connected = true;
         clearInterval(this.helloTimer);
         // The host link is up; stop talking to relays until we need them again.
@@ -226,10 +378,40 @@ export class Room {
 
   private async onSignal(m: SignalMessage) {
     const short = m.from.slice(0, 4);
+    if (m.type === 'data') {
+      const l = this.relayed.get(m.from);
+      if (l?.sid !== m.sid) return;
+      // A guest that speaks heard our "link", so now it is one.
+      if (this.opts.role === 'host' && !this.told.has(l)) {
+        this.told.add(l);
+        this.opts.onPeer(l);
+      }
+      l.receive(m);
+      return;
+    }
     if (this.opts.role === 'host') {
       if (m.type === 'hello') {
+        if (m.relay) {
+          let l = this.relayed.get(m.from);
+          // It was talking and starts over: it lost that conversation.
+          if (l?.heard && performance.now() - l.heard > 5000) {
+            l.close();
+            l = undefined;
+          }
+          if (!l) this.relayed.set(m.from, (l = this.relayLink(m.from, randomId(6))));
+          // Again when it asks again: then the first answer got lost.
+          await this.signaling.send({ type: 'link', to: m.from, sid: l.sid });
+          return;
+        }
         const p = this.pending.get(m.from);
-        if (p && Date.now() - p.at < CONNECT_TIMEOUT_MS) return; // already negotiating
+        if (p && Date.now() - p.at < CONNECT_TIMEOUT_MS) {
+          // Already busy. Still a hello and no answer: the offer or the answer got lost.
+          if (p.sdp && !p.answered && Date.now() - p.sentAt! > RESEND_MS) {
+            p.sentAt = Date.now();
+            await this.signaling.send({ type: 'offer', to: m.from, sid: p.sid, sdp: p.sdp });
+          }
+          return;
+        }
         p?.link?.close();
         // Reserve before the (slow) ICE gathering, so repeated hellos don't start a second offer.
         const sid = randomId(6);
@@ -237,27 +419,41 @@ export class Room {
         this.log(`[${short}] hello received, preparing offer`);
         const { link, sdp } = await PeerLink.offer(m.from, this.ice);
         if (this.pending.get(m.from)?.sid !== sid) return link.close();
-        this.track(link, sid);
+        this.track(link, sid, sdp);
         this.log(`[${short}] offer sent (${describeCandidates(sdp)})`);
         await this.signaling.send({ type: 'offer', to: m.from, sid, sdp });
       } else if (m.type === 'answer') {
         const p = this.pending.get(m.from);
         if (!p?.link || p.sid !== m.sid) return; // stale answer
+        if (p.answered) return; // the same answer again
+        p.answered = true;
         this.log(`[${short}] answer received (${describeCandidates(m.sdp)})`);
         await p.link.accept(m.sdp).catch((e) => {
           this.log(`[${short}] answer rejected: ${e}`);
           p.link?.close();
         });
       }
+    } else if (m.type === 'link' && !this.connected) {
+      this.log(`[${short}] no direct connection, going over the relays`);
+      this.connected = true;
+      clearInterval(this.helloTimer);
+      const l = this.relayLink(m.from, m.sid);
+      this.relayed.set(m.from, l);
+      this.opts.onPeer(l);
     } else if (m.type === 'offer' && !this.connected) {
+      this.firstOffer ||= performance.now();
       const old = this.pending.get(m.from);
-      if (old?.sid === m.sid) return; // duplicate
+      if (old?.sid === m.sid) {
+        // The host asks again: our answer got lost.
+        if (old.sdp) await this.signaling.send({ type: 'answer', to: m.from, sid: m.sid, sdp: old.sdp });
+        return;
+      }
       old?.link?.close();
       this.pending.set(m.from, { sid: m.sid, link: null, at: Date.now() });
       this.log(`[${short}] offer received (${describeCandidates(m.sdp)})`);
       const { link, sdp } = await PeerLink.answer(m.from, m.sdp, this.ice);
       if (this.pending.get(m.from)?.sid !== m.sid) return link.close();
-      this.track(link, m.sid);
+      this.track(link, m.sid, sdp);
       this.log(`[${short}] answer sent (${describeCandidates(sdp)})`);
       await this.signaling.send({ type: 'answer', to: m.from, sid: m.sid, sdp });
     }

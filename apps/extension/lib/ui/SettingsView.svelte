@@ -74,6 +74,11 @@
     await refresh();
   }
 
+  /** Bluetooth and TVs play later than the player thinks. 0: forget it. */
+  async function tune(ms: number) {
+    settings = await saveSettings({ soundDelay: ms ? Math.max(-1000, Math.min(1000, (settings.soundDelay ?? 0) + ms)) : 0 });
+  }
+
   async function copyRedirect() {
     if (!info) return;
     await navigator.clipboard.writeText(info.redirectUri);
@@ -157,6 +162,18 @@
     {/if}
   </div>
 {/if}
+
+<div class="card col">
+  <h2>{t('soundTitle')}</h2>
+  <p class="small muted" style="margin:0">{t('soundHint')}</p>
+  <div class="row">
+    <button class="grow" onclick={() => tune(-20)}>{t('soundEarly')}</button>
+    <button class="grow" onclick={() => tune(20)}>{t('soundLate')}</button>
+  </div>
+  {#if settings.soundDelay}
+    <div class="row"><span class="small grow" role="status">{settings.soundDelay > 0 ? '+' : ''}{settings.soundDelay} ms</span><button class="ghost" onclick={() => tune(0)}>{t('soundReset')}</button></div>
+  {/if}
+</div>
 
 <PassCard />
 

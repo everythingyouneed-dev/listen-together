@@ -39,6 +39,12 @@ export function runYtMusicBridge(): void {
   /** The media session may lag behind a song change this long before we stop waiting for it. */
   const META_WAIT_MS = 3000;
 
+  /** The video knows it more precisely than the player around it, which looks now and then. */
+  function position(p: YtPlayer): number {
+    const api = p.getCurrentTime() || 0, v = document.querySelector<HTMLVideoElement>('#movie_player video')?.currentTime;
+    return v !== undefined && Math.abs(v - api) < 1 ? v : api;
+  }
+
   function report(): YtReport | null {
     const p = player();
     if (!p?.getVideoData) return null;
@@ -71,7 +77,7 @@ export function runYtMusicBridge(): void {
             ids: { ytmusic: vd.video_id },
           }
         : undefined,
-      positionMs: Math.round((p.getCurrentTime() || 0) * 1000),
+      positionMs: Math.round(position(p) * 1000),
       playing: state === 1 || state === 3,
       at: Date.now(),
       ad: p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'),
@@ -301,6 +307,13 @@ export function runYtMusicBridge(): void {
           case 'seek':
             p?.seekTo(Number(req.positionMs) / 1000, true);
             break;
+          case 'rate': {
+            // The video itself: the player of YouTube only knows a few speeds. The pitch stays the same.
+            const v = document.querySelector<HTMLVideoElement>('#movie_player video');
+            if (!v || !(Number(req.rate) > 0.9 && Number(req.rate) < 1.1)) throw new Error('ytmusic-no-rate');
+            v.playbackRate = Number(req.rate);
+            return reply(true);
+          }
           case 'next':
           case 'prev': {
             // The buttons of the site itself: they know its list.
@@ -326,6 +339,8 @@ export function runYtMusicBridge(): void {
     () => setTimeout(sendReport, 50),
     true,
   );
+  // Sound again after loading, a jump or a slow network: the jam wants to know precisely where.
+  document.addEventListener('playing', () => [50, 450, 900].forEach((ms) => setTimeout(sendReport, ms)), true);
   for (const ev of ['pause', 'seeked', 'loadedmetadata']) document.addEventListener(ev, () => setTimeout(sendReport, 50), true);
   post({ type: 'ready' });
 }
