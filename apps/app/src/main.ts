@@ -6,7 +6,7 @@ import type { UiMessage } from '@/lib/messages';
 import background from '@/entrypoints/background';
 import { Alone } from './alone';
 import { loadNative } from './native';
-import { onEngineView, playerEvents, press, restorePlayers, startPlayers } from './players';
+import { onEngineView, playerEvents, press, restorePlayers, startPlayers, usedApp } from './players';
 import { loadSettings } from '@/lib/settings';
 import { applySpotifyShare, readSpotifyShare } from '@/lib/spotify-auth';
 import { browser } from './shim/browser';
@@ -60,6 +60,12 @@ async function boot() {
     const { song, changed } = alone.report(r);
     if (!lastActive && changed) native.nowPlaying?.(song);
   });
+  // The music app of the phone has its own player in the notifications. Two would be confusing.
+  playerEvents.onPhone.add((app) => {
+    if (!app) return;
+    alone.stop();
+    if (!lastActive) native.nowPlaying?.(null);
+  });
   browser.runtime.onMessage.addListener((msg: unknown) => {
     const m = msg as UiMessage;
     if (m?.to !== 'ui' || m.type !== 'view') return;
@@ -68,14 +74,14 @@ async function boot() {
     const text = active ? jamText(m.view) : '';
     if (active !== lastActive) playerEvents.onJam.forEach((cb) => cb(active));
     // First the song, so the notification stays when the jam is over and the music goes on.
-    if (lastActive && !active) { lastSong = ''; native.nowPlaying?.(alone.current()); }
+    if (lastActive && !active) { lastSong = ''; native.nowPlaying?.(usedApp() ? null : alone.current()); }
     if (active !== lastActive || text !== lastText) {
       lastActive = active;
       lastText = text;
       native.setJamActive(active, text);
     }
     if (!active) return;
-    const song = songOf(m.view), p = m.view.state?.playback;
+    const song = usedApp() && !m.view.solo ? null : songOf(m.view), p = m.view.state?.playback;
     // The position runs on by itself, so only tell when something really changed.
     const key = song ? JSON.stringify([{ ...song, position: 0 }, p?.positionMs, p?.updatedAt, Math.round(m.view.clockOffset / 1000)]) : '';
     if (key !== lastSong) { lastSong = key; native.nowPlaying?.(song); }

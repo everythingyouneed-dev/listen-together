@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -380,6 +381,78 @@ public class LtNativePlugin extends Plugin {
         });
     }
 
+    // ------------------------------------------------------------ the music app of the phone (MusicApps.java)
+
+    private MusicApps music;
+    private MusicApps music() {
+        if (music == null) music = new MusicApps(getContext(), (state) -> { JSObject ev = new JSObject(); if (state != null) ev.put("state", state); notifyListeners("music", ev); });
+        return music;
+    }
+
+    @PluginMethod
+    public void musicSetup(PluginCall call) {
+        new Thread(() -> {
+            JSObject res = new JSObject();
+            res.put("allowed", MusicApps.allowed(getContext()));
+            res.put("over", Settings.canDrawOverlays(getContext()));
+            res.put("apps", MusicApps.apps(getContext()));
+            call.resolve(res);
+        }).start();
+    }
+
+    @PluginMethod
+    public void musicUse(PluginCall call) {
+        getActivity().runOnUiThread(() -> { music().use(call.getString("app")); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void musicPress(PluginCall call) {
+        Double at = call.getDouble("positionMs", 0.0);
+        getActivity().runOnUiThread(() -> { music().press(call.getString("cmd", ""), at == null ? 0 : at.longValue()); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void musicStart(PluginCall call) {
+        String id = call.getString("id", "");
+        if (!id.matches("[\\w-]{6,20}")) { call.reject("unknown song"); return; }
+        getActivity().runOnUiThread(() -> {
+            JSObject res = new JSObject();
+            res.put("tried", music().start(call.getString("way", ""), id, call.getString("title", ""), call.getString("artist", ""), front));
+            call.resolve(res);
+        });
+    }
+
+    @PluginMethod
+    public void musicShow(PluginCall call) {
+        getActivity().runOnUiThread(() -> { music().show(); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void musicAsk(PluginCall call) {
+        String what = call.getString("what", "");
+        Uri self = Uri.parse("package:" + getContext().getPackageName());
+        Intent i = switch (what) {
+            case "access" -> Build.VERSION.SDK_INT >= 30
+                ? new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, MusicApps.access(getContext()).flattenToString())
+                : new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            case "over" -> new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, self);
+            default -> new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self);
+        };
+        getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().startActivity(i);
+            } catch (ActivityNotFoundException e) {
+                // Not every phone has a screen for one app.
+                getActivity().startActivity(new Intent("access".equals(what) ? Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS : Settings.ACTION_SETTINGS));
+            }
+            call.resolve();
+        });
+    }
+
+    /** On the screen: only then Android always lets us open another app. */
+    private boolean front;
+    @Override protected void handleOnPause() { super.handleOnPause(); front = false; }
+
     // ------------------------------------------------------------ background
 
     @PluginMethod
@@ -400,7 +473,7 @@ public class LtNativePlugin extends Plugin {
         getActivity().runOnUiThread(() -> { if (song != null) askNotificationPermission(); JamService.play(getContext(), song); call.resolve(); });
     }
     /** The app is in front again: then Android always allows it. */
-    @Override protected void handleOnResume() { super.handleOnResume(); JamService.again(getContext()); }
+    @Override protected void handleOnResume() { super.handleOnResume(); front = true; if (music != null) music.again(); JamService.again(getContext()); }
     private static LtNativePlugin current;
     @Override public void load() { current = this; }
     /** A button of the player outside the app. The app asks the jam. */
@@ -452,6 +525,7 @@ public class LtNativePlugin extends Plugin {
         // The app was closed for real: the jam is over.
         if (current == this) current = null;
         JamService.stop(getContext());
+        if (music != null) music.use(null);
         for (PlayerWebView v : players.values()) v.destroy();
         players.clear();
         signingIn.clear();

@@ -11,7 +11,7 @@
 import { registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import type { AppUpdate, MediaButton, Native, PlayerEvent, PlayerKind, Rect, Song } from './types';
+import type { AppUpdate, MediaButton, MusicSetup, MusicState, Native, PlayerEvent, PlayerKind, Rect, Song, StartWay } from './types';
 
 interface LtNativePlugin {
   openPlayer(o: { kind: PlayerKind; url?: string; script: string }): Promise<void>;
@@ -21,6 +21,13 @@ interface LtNativePlugin {
   setJamActive(o: { active: boolean; text: string }): Promise<void>;
   nowPlaying(o: { song: Song | null }): Promise<void>;
   addListener(event: 'media', cb: (b: MediaButton) => void): Promise<unknown>;
+  musicSetup(): Promise<MusicSetup>;
+  musicUse(o: { app: string | null }): Promise<void>;
+  musicPress(o: { cmd: string; positionMs?: number }): Promise<void>;
+  musicStart(o: { way: StartWay; id: string; title: string; artist: string }): Promise<{ tried: boolean }>;
+  musicAsk(o: { what: string }): Promise<void>;
+  musicShow(): Promise<void>;
+  addListener(event: 'music', cb: (e: { state?: MusicState }) => void): Promise<unknown>;
   openSpotify(o: { trackId?: string }): Promise<void>;
   openPlayers(): Promise<{ kinds: PlayerKind[] }>;
   addListener(event: 'player', cb: (e: { kind: PlayerKind; type: string; data?: string; url?: string }) => void): Promise<unknown>;
@@ -184,6 +191,15 @@ export async function androidNative(): Promise<Native> {
     },
     onMedia(cb) {
       void LtNative.addListener('media', cb);
+    },
+    music: {
+      setup: () => LtNative.musicSetup(),
+      use: (app) => LtNative.musicUse({ app }),
+      press: (cmd, positionMs) => void LtNative.musicPress({ cmd, positionMs }).catch(() => {}),
+      start: async (way, song) => (await LtNative.musicStart({ way, ...song }).catch(() => ({ tried: false }))).tried,
+      ask: (what) => void LtNative.musicAsk({ what }),
+      show: () => void LtNative.musicShow(),
+      onState: (cb) => void LtNative.addListener('music', (e) => cb(e.state ?? null)),
     },
     onDeepLink(cb) {
       deepLinkCbs.push(cb);
