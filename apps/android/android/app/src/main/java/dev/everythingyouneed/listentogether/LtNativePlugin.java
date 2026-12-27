@@ -54,7 +54,7 @@ import java.util.regex.Pattern;
  * Spotify plays in the Spotify app (openSpotify starts it); the app controls
  * it through the Spotify Web API.
  *
- * setJamActive starts or stops JamService (the foreground service).
+ * setJamActive and nowPlaying say what goes on: JamService (the foreground service) runs while there is a jam or a song.
  *
  * openManager opens the EYN App Manager, which installs new versions of this app.
  */
@@ -387,12 +387,8 @@ public class LtNativePlugin extends Plugin {
         boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
         String text = call.getString("text", "");
         getActivity().runOnUiThread(() -> {
-            if (active) {
-                askNotificationPermission();
-                JamService.start(getContext(), text);
-            } else {
-                JamService.stop(getContext());
-            }
+            if (active) askNotificationPermission();
+            JamService.jam(getContext(), active, text);
             call.resolve();
         });
     }
@@ -401,7 +397,7 @@ public class LtNativePlugin extends Plugin {
     @PluginMethod
     public void nowPlaying(PluginCall call) {
         JSObject song = call.getObject("song", null);
-        getActivity().runOnUiThread(() -> { JamService.play(getContext(), song); call.resolve(); });
+        getActivity().runOnUiThread(() -> { if (song != null) askNotificationPermission(); JamService.play(getContext(), song); call.resolve(); });
     }
     /** The app is in front again: then Android always allows it. */
     @Override protected void handleOnResume() { super.handleOnResume(); JamService.again(getContext()); }
@@ -416,7 +412,11 @@ public class LtNativePlugin extends Plugin {
         p.notifyListeners("media", ev);
     }
 
+    private boolean asked;
+    /** Once each time the app is opened: whoever said no is not asked at every song. */
     private void askNotificationPermission() {
+        if (asked) return;
+        asked = true;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
         if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4711);

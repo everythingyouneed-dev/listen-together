@@ -15,6 +15,7 @@ import type { TabRequest, YtCandidate, YtReport } from '@/lib/messages';
 import { toEngine } from '@/lib/rpc';
 import { errorText, t } from '@/lib/i18n';
 import { native, type PlayerKind } from './native';
+import type { MediaButton } from './native/types';
 import { dispatch } from './shim/browser';
 
 export const TAB_ID: Record<PlayerKind, number> = { yt: 1, sp: 2 };
@@ -38,6 +39,8 @@ export const playerEvents = {
   onToast: new Set<(text: string) => void>(),
   /** A jam started or ended. */
   onJam: new Set<(active: boolean) => void>(),
+  /** What YouTube Music plays, also without a jam. */
+  onReport: new Set<(report: YtReport) => void>(),
 };
 
 const open = new Set<PlayerKind>();
@@ -91,6 +94,11 @@ function tell(kind: PlayerKind, cmd: string, args: Record<string, unknown> = {})
   native().sendToPlayer(kind, { source: 'lt-content', id: 0, cmd, ...args });
 }
 
+/** A button of the system while there is no jam: straight to YouTube Music. */
+export function press(b: MediaButton) {
+  if (open.has('yt')) tell('yt', b.action, { positionMs: b.positionMs ?? 0 });
+}
+
 /** The YT Music bridge routes its own queue/next buttons to the jam while one runs. */
 let jamState = { inJam: false, queueLength: 0 };
 let lastView: EngineView | null = null;
@@ -101,6 +109,7 @@ function onBridge(kind: PlayerKind, d: BridgeMessage) {
     waiting.get(d.id)?.({ result: d.result, error: d.error });
     waiting.delete(d.id);
   } else if (d.type === 'report' && d.report) {
+    if (kind === 'yt') playerEvents.onReport.forEach((cb) => cb(d.report as YtReport));
     void dispatch({ to: 'engine', type: kind === 'yt' ? 'ytReport' : 'spReport', report: d.report as YtReport }, { tab: { id: TAB_ID[kind] } });
   } else if (d.type === 'ready' && kind === 'yt') {
     tell('yt', 'jamState', jamState);
