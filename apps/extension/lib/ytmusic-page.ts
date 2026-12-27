@@ -301,6 +301,13 @@ export function runYtMusicBridge(): void {
           case 'seek':
             p?.seekTo(Number(req.positionMs) / 1000, true);
             break;
+          case 'next':
+          case 'prev': {
+            // The buttons of the site itself: they know its list.
+            const button = document.querySelector<HTMLElement>(`ytmusic-player-bar .${req.cmd === 'next' ? 'next' : 'previous'}-button`);
+            (button?.querySelector<HTMLElement>('button') ?? button)?.click();
+            break;
+          }
           case 'search':
             return reply(await search(String(req.query)));
         }
