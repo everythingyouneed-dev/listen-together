@@ -29,6 +29,8 @@ export class Alone {
     this.song = song; this.id = r.trackId; this.told = now;
     return { song, changed: true };
   }
+  /** It plays somewhere else now. */
+  stop(): void { this.song = null; this.id = ''; }
   /** What the system should show again when a jam is over. */
   current(now = Date.now()): Song | null {
     if (this.song?.playing) { this.song = { ...this.song, position: this.song.position + now - this.told }; this.told = now; }

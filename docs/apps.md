@@ -61,6 +61,13 @@ Run `npm run check` (it type-checks the apps against the extension code too).
   Android (`NowPlaying`). In a jam its buttons ask the jam, without a jam they go
   straight to YouTube Music (`apps/app/src/alone.ts`). The WebViews never tell their pages
   they are hidden, so timers and playback keep running with the screen off.
+- **Your own YouTube Music app** (from 0.7.0, off until someone turns it on in Settings): the jam plays in an app that is
+  already on the phone. `MusicApps.java` sees and presses its media session, like a watch does. Android ties that to
+  notification access (`MusicAccess`, which asks for no notifications at all). Nothing in the other app is changed. A list
+  shows every app that opens music.youtube.com links. `apps/app/src/phone.ts` makes it look like the page to the jam:
+  it looks up which song a title is (in the page, which stays silent), and starts a song in the first way that works:
+  `playFromUri`, `playFromSearch`, opening the link, or a notification to tap on. Which ones work differs per app.
+  Swiping keeps using the player in this app.
 - Back button: goes back in the player, then to the jam, then sends the app to
   the background (it does not close it).
 - `listentogether://join#…` links and https links to the join page open the
@@ -212,6 +219,8 @@ file is ignored by git.
   the site's internals.
 - Spotify on Windows and Android needs Premium (the Web API only controls
   Premium accounts). On Linux a free account works through MPRIS.
+- Playing in your own YouTube Music app: Android only opens it from the background with "display over other apps".
+  With a free account that app also stops when it is not on the screen.
 - Google may still refuse sign-in in an embedded browser at some point. The
   apps present themselves as desktop Chrome to avoid that.
 - On Android the desktop YouTube Music site is laid out for a phone-width

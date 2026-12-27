@@ -6,6 +6,7 @@
   import { syncPassName } from './pass-name';
   import { at } from './i18n';
   import { restoreSpotify } from './pass-spotify';
+  import PhoneCard from './PhoneCard.svelte';
 
   let s = $state<PassStatus>({ installed: false, connected: false, name: '', img: '' });
   let error = $state('');
@@ -31,6 +32,7 @@
 </script>
 
 {#if native().os === 'android'}
+  <PhoneCard />
   <div class="card col">
     <h2>EYN Pass</h2>
     {#if s.connected}
