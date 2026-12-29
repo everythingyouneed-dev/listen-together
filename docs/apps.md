@@ -46,6 +46,10 @@ Run `npm run check` (it type-checks the apps against the extension code too).
 - Closing the window keeps the app running in the tray (a jam goes on).
   Quit from the tray menu.
 - `listentogether://` links open the app (registered by the installer).
+- The player only loads YouTube and Google (`src/hosts.ts`: all country domains
+  of Google by name, and https only). There is no address bar, so anything else
+  opens in the browser. Android has the same list in `LtNativePlugin.java`; a
+  test compares them.
 - Sites get a regular Chrome user agent, otherwise Google's login refuses.
 
 ### Android (Capacitor)
@@ -110,15 +114,21 @@ connection (Client ID and login), in both directions: log in on one side and
 the other is logged in too, log out and both are.
 
 - The desktop app runs a small server on `127.0.0.1:43821`
-  (`linkServer()` in `apps/desktop/src/main.ts`). `GET /lt/spotify` returns
+  (`apps/desktop/src/link-server.ts`). `GET /lt/spotify` returns
   the app's connection, `POST /lt/spotify` hands it the extension's.
-- It only answers browser extensions: the `Origin` must be a
-  `chrome-extension://` or `moz-extension://` origin (or absent), and the
-  request must carry `X-Listen-Together: 1`. A web page can only add that
-  header after a CORS preflight, which the server refuses for web origins.
-  The `Host` must be `127.0.0.1:43821` (no DNS rebinding).
-- The extension needs the optional permission for `http://127.0.0.1/*`. The
-  user grants it once with "Link with the app" in the extension's Settings.
+- Every program and every extension on the computer can reach that address, so
+  from 0.8.1 it only answers an extension the user linked. "Link with the app"
+  in the extension's Settings asks for the optional permission for
+  `http://127.0.0.1/*`, makes a random key and sends it with a code of four
+  digits (`POST /lt/pair`). The app shows a window with the same code. After
+  "Link" it keeps a hash of the key (`linked-extensions.json` in its user data),
+  and the extension sends the key as `X-Listen-Together`. After a no it does not
+  ask again for 30 seconds. "Unlink the browser extension" in the tray menu
+  forgets all of them. Who linked before 0.8.1 has to do it once more.
+- Web pages get nothing: the `Origin` must be a `chrome-extension://` or
+  `moz-extension://` origin (or absent), a page can only add the header after a
+  CORS preflight, which the server refuses, and the `Host` must be
+  `127.0.0.1:43821` (no DNS rebinding).
   The extension then pulls and pushes (`apps/extension/lib/app-link.ts`): at
   startup, when its own connection changes, when Settings opens, before it
   refreshes a token, and every minute while its background runs.
@@ -126,6 +136,12 @@ the other is logged in too, log out and both are.
   a new Client ID, a token refresh). A refresh that fails does not count, so
   a stale token on one side never logs the other side out.
 - Android has no browser extension: nothing is shared there.
+
+### Links that ask to join
+
+Anybody can put a jam link behind a web page that opens it by itself. So a link never joins without a question: the engine host
+keeps it (`ask`), and the UI shows "Join this jam?" (`lib/ui/Ask.svelte`). In the app that is the jam screen. The extension opens a
+small window for it. A link that is pasted in the app or extension joins right away.
 
 ## Develop
 

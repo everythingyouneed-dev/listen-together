@@ -3,7 +3,7 @@
   import { browser } from 'wxt/browser';
   import type { Settings } from '@/lib/messages';
   import { toBg } from '@/lib/rpc';
-  import { APP_LINK_ORIGIN, type AppLinkInfo } from '@/lib/app-link';
+  import { APP_LINK_ORIGIN, type AppLinkInfo, type AppLinkStart } from '@/lib/app-link';
   import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
   import { parseClientId, SPOTIFY_TOKEN_KEY, type SpotifyInfo } from '@/lib/spotify-auth';
   import { errorText, t } from '@/lib/i18n';
@@ -17,7 +17,9 @@
   let busy = $state(false);
   let copied = $state(false);
   let link = $state<AppLinkInfo | null>(null);
-  let linkDenied = $state(false);
+  let linkError = $state('');
+  /** The app shows the same code. */
+  let linkCode = $state('');
 
   async function refresh() {
     info = (await toBg<SpotifyInfo>({ type: 'spotifyInfo' })) ?? null;
@@ -28,9 +30,25 @@
   async function linkApp() {
     // First thing in the click: Firefox only shows the prompt during a user action.
     const ok = await browser.permissions.request({ origins: [APP_LINK_ORIGIN] }).catch(() => false);
-    linkDenied = !ok;
-    await refresh();
+    linkError = '';
+    if (!ok) return void (linkError = t('appLinkDenied'));
+    const start = await toBg<AppLinkStart>({ type: 'appLinkStart' });
+    if (!start?.ok) return void (linkError = t(`appLink_${start?.why ?? 'offline'}`));
+    linkCode = start.code;
+    link = { supported: true, state: 'asking' };
   }
+  // The answer is given in the app.
+  $effect(() => {
+    if (link?.state !== 'asking') return;
+    const timer = setInterval(async () => {
+      const now = await toBg<AppLinkInfo>({ type: 'appLinkInfo' });
+      if (!now || now.state === 'asking') return;
+      link = now;
+      if (now.state === 'unlinked') linkError = t('appLinkDenied');
+      else await refresh();
+    }, 1000);
+    return () => clearInterval(timer);
+  });
 
   onMount(() => {
     void refresh();
@@ -151,11 +169,13 @@
 {#if link?.supported}
   <div class="card col">
     <h2>{t('appLinkTitle')}</h2>
-    {#if !link.permitted}
+    {#if link.state === 'unlinked'}
       <p class="small muted" style="margin:0">{t('appLinkHint')}</p>
       <button onclick={linkApp}>{t('appLinkButton')}</button>
-      {#if linkDenied}<span class="small" style="color:var(--warn)">{t('appLinkDenied')}</span>{/if}
-    {:else if link.reachable}
+      {#if linkError}<span class="small" role="status" style="color:var(--warn)">{linkError}</span>{/if}
+    {:else if link.state === 'asking'}
+      <p class="small" role="status" style="margin:0">{t('appLinkAsk')} <b>{linkCode}</b></p>
+    {:else if link.state === 'linked'}
       <div class="row"><span class="dot" style="background:var(--ok)"></span><span class="small grow">{t('appLinkOn')}</span></div>
     {:else}
       <span class="small muted">{t('appLinkWaiting')}</span>

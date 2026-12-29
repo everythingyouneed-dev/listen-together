@@ -8,10 +8,11 @@
  * seek, pick another song) and it was not caused by us, that becomes an
  * action, if the user is allowed to do it. Otherwise the player snaps back.
  */
+import { cleanAction, cleanState, isPlatform } from './clean';
 import { ClockSync, SteadyClock } from './clock';
-import { deriveRoomKeys, linkFor, newSecret, randomId } from './link';
+import { deriveRoomKeys, type HostKey, isValidSecret, linkFor, newHostKey, randomId } from './link';
 import { type Link, Room } from './peer';
-import { addMember, advance, applyAction, can, createJam, memberOf, PERMISSION_PRESETS, positionAt, removeMember } from './state';
+import { addMember, advance, applyAction, can, createJam, memberOf, PERMISSION_PRESETS, positionAt, removeMember, resolverOf } from './state';
 import type { Action, JamState, Platform, Role, Track, WireMessage } from './types';
 import { PROTOCOL_VERSION } from './types';
 
@@ -56,6 +57,8 @@ export interface EngineView {
   role: 'host' | 'guest' | null;
   myId: string;
   link: string | null;
+  /** Somebody was removed, so the jam has another link than before. */
+  newLink: boolean;
   /** Listening alone (swiping): no jam, no network, until the user asks friends along. */
   solo: boolean;
   state: JamState | null;
@@ -112,6 +115,8 @@ const SWITCH_WAIT_MS = 6000;
 /** After taking over another player, how long what it plays is not taken as the user's choice. */
 const FOLLOW_MS = 8000;
 const RECONNECT_GIVE_UP_MS = 120_000;
+/** After a kick the old meeting place stays for who is still in the jam, until nobody of them needed it for this long. */
+const OLD_ROOM_MS = RECONNECT_GIVE_UP_MS + 15_000;
 /** A song the platform's designated resolver hasn't matched after this long: others step in. */
 const RESOLVE_FALLBACK_MS = 5000;
 /** After a successful lookup, wait this long for the jam state to carry it before trying again. */
@@ -156,6 +161,14 @@ export class JamEngine {
   private solo = false;
   private state: JamState | null = null;
   private room: Room | null = null;
+  /** Host: the rooms of earlier links. See kicked(). */
+  private oldRooms: { room: Room; usedAt: number }[] = [];
+  /** Host: in which room each guest is. */
+  private roomOf = new Map<string, Room>();
+  private hostKey: HostKey | null = null;
+  /** Guest: the link after somebody was removed. Empty: only the host knows it. */
+  private newSecret: string | null = null;
+  private relinked = false;
   private peers = new Map<string, Link>();
   private hostLink: Link | null = null;
   /** When we last heard something, by member. */
@@ -194,6 +207,11 @@ export class JamEngine {
   private resolveRetry = new Map<string, { at: number; fails: number }>();
   /** Per track key|platform: when we sent our match (the state may not carry it yet). */
   private resolvedAt = new Map<string, number>();
+  /**
+   * Per track key|platform: what we found ourselves (null: nothing). In a jam where we may not pick songs the host does not
+   * take our word for it, and then it is only for our own player.
+   */
+  private found = new Map<string, string | null>();
   /** Per track key: since when we see it unmatched for our platform. */
   private unresolvedSince = new Map<string, number>();
   private endedAt = 0;
@@ -216,7 +234,8 @@ export class JamEngine {
       phase: this.phase,
       role: this.role,
       myId: this.myId,
-      link: this.secret ? linkFor(this.secret) : null,
+      link: this.invite() ? linkFor(this.invite()!) : null,
+      newLink: this.relinked,
       solo: this.solo,
       state: this.state,
       relays: this.room?.relays ?? 0,
@@ -227,6 +246,16 @@ export class JamEngine {
       player: { platform, status: a?.status() ?? 'no-player', notFound: this.notFound, readOnly: !!a?.readOnly?.() },
       log: [...this.logLines],
     };
+  }
+
+  /** The secret to invite others with. */
+  private invite(): string | null {
+    return this.newSecret ?? this.secret;
+  }
+
+  /** The song of the jam on this platform. */
+  private idOn(t: Track | null | undefined, platform: Platform): string | null {
+    return t ? (t.ids[platform] ?? this.found.get(`${t.key}|${platform}`) ?? null) : null;
   }
 
   /** The same player and queue without a jam: nobody can join and nothing goes over the network. */
@@ -244,8 +273,9 @@ export class JamEngine {
   /** Starts a jam. Listening alone turns into one, with the same song and queue. */
   async host(): Promise<string> {
     if (this.solo) {
+      this.hostKey = await newHostKey();
       this.solo = false;
-      this.secret = newSecret();
+      this.secret = this.hostKey.secret;
       await this.openRoom();
       this.emit();
       return this.secret;
@@ -253,7 +283,11 @@ export class JamEngine {
     this.reset();
     this.role = 'host';
     this.phase = 'starting';
-    this.secret = newSecret();
+    const key = await newHostKey();
+    // Stopped again in the meantime.
+    if (this.role !== 'host' || this.phase !== 'starting') return key.secret;
+    this.hostKey = key;
+    this.secret = key.secret;
     const profile = this.opts.profile();
     this.state = createJam({ id: this.myId, ...profile }, this.now());
     await this.openRoom();
@@ -264,7 +298,7 @@ export class JamEngine {
   }
 
   async join(secret: string): Promise<void> {
-    if (this.secret === secret && this.phase !== 'idle' && this.phase !== 'ended') return;
+    if ((this.secret === secret || this.newSecret === secret) && this.phase !== 'idle' && this.phase !== 'ended') return;
     this.reset();
     this.role = 'guest';
     this.phase = 'connecting';
@@ -346,7 +380,7 @@ export class JamEngine {
   networkChanged(): void {
     if (this.solo || !this.room || this.phase === 'ended') return;
     this.log('the network changed');
-    this.room.refresh();
+    this.refreshRooms();
     if (this.role === 'guest' && this.hostLink) this.hostLink.close();
   }
 
@@ -371,7 +405,7 @@ export class JamEngine {
     }
     if (this.now() - this.lastCmdAt < GRACE_MS) return;
     const p = this.state.playback;
-    const myTrackId = p.track?.ids[a.platform] ?? null;
+    const myTrackId = this.idOn(p.track, a.platform);
     const hostNow = this.hostNow();
     const expected = positionAt(p, hostNow);
     // A length of 0 means unknown: then we can't tell where the end is.
@@ -387,7 +421,7 @@ export class JamEngine {
       // The player moved on to the jam's next song (native "next" button, or its
       // own queue): that is a skip for everyone.
       const head = this.state.queue[0]?.track;
-      if (head && head.ids[a.platform] === r.trackId) {
+      if (head && this.idOn(head, a.platform) === r.trackId) {
         this.switching = null;
         if (this.role === 'host' || (!nearEnd && this.can('skip'))) this.dispatch({ type: 'next' });
         return;
@@ -509,6 +543,13 @@ export class JamEngine {
     this.solo = false;
     this.room?.stop();
     this.room = null;
+    for (const o of this.oldRooms) o.room.stop();
+    this.oldRooms = [];
+    this.roomOf.clear();
+    this.hostKey = null;
+    this.newSecret = null;
+    this.relinked = false;
+    this.found.clear();
     for (const p of this.peers.values()) p.close();
     this.peers.clear();
     this.heard.clear();
@@ -562,18 +603,66 @@ export class JamEngine {
   }
 
   private async openRoom() {
+    const host = this.role === 'host' ? this.hostKey ?? undefined : undefined;
     const keys = await deriveRoomKeys(this.secret!);
-    this.room = new Room({
+    // Left, or somebody was kicked, in the meantime.
+    if (this.secret !== keys.secret) return;
+    const room: Room = new Room({
       keys,
       peerId: this.myId,
       role: this.role!,
+      host,
       relays: this.opts.relays,
       iceServers: this.opts.iceServers,
-      onPeer: (link) => (this.role === 'host' ? this.onGuestLink(link) : this.onHostLink(link)),
+      onPeer: (link) => (this.role === 'host' ? this.onGuestLink(link, room) : this.onHostLink(link)),
       onRelayStatus: () => this.emit(),
       onLog: (l) => this.log(l),
     });
-    this.room.start();
+    this.room = room;
+    room.start();
+  }
+
+  private refreshRooms() {
+    this.room?.refresh();
+    for (const o of this.oldRooms) o.room.refresh();
+  }
+
+  /**
+   * Whoever was kicked still has the link. So the jam gets a new one, and the old one only still works for who is in the jam
+   * now. They notice nothing: they stay connected, and can come back through the old room when their connection drops.
+   */
+  private async newLinkAfterKick() {
+    if (!this.room || !this.state) return;
+    const members = this.state.members.map((m) => m.id);
+    this.oldRooms.push({ room: this.room, usedAt: this.now() });
+    for (const o of this.oldRooms) o.room.lock(members);
+    this.room = null;
+    this.secret = null;
+    this.relinked = true;
+    const state = this.state, key = await newHostKey();
+    if (this.role !== 'host' || !this.state || this.state.hostId !== state.hostId || this.secret) return;
+    this.hostKey = key;
+    this.secret = key.secret;
+    for (const l of this.peers.values()) this.tellLink(l);
+    await this.openRoom();
+    this.emit();
+  }
+
+  /** A guest from before the last kick has an old link to invite others with. */
+  private tellLink(l: Link) {
+    if (!this.relinked || !this.secret || this.roomOf.get(l.remoteId) === this.room) return;
+    // Over the relays it is encrypted with the key of the old link, and who was kicked has that one.
+    l.send({ t: 'link', secret: l.relayed ? '' : this.secret });
+  }
+
+  private closeOldRooms() {
+    const now = this.now();
+    this.oldRooms = this.oldRooms.filter((o) => {
+      if (o.room.known.some((id) => this.state && memberOf(this.state, id))) o.usedAt = now;
+      if (now - o.usedAt < OLD_ROOM_MS) return true;
+      o.room.stop();
+      return false;
+    });
   }
 
   private startTimers() {
@@ -581,7 +670,10 @@ export class JamEngine {
     if (this.role === 'host') {
       this.timers.push(setInterval(() => this.hostTick(), 500));
       // Heartbeat so late/lossy guests converge.
-      this.timers.push(setInterval(() => this.broadcastState(true), 5000));
+      this.timers.push(setInterval(() => {
+        this.broadcastState(true);
+        this.closeOldRooms();
+      }, 5000));
     } else {
       this.timers.push(setInterval(() => this.ping(), 3000));
     }
@@ -590,34 +682,34 @@ export class JamEngine {
 
   /** Links that say nothing are dead, also when nobody told us. */
   private checkLinks() {
-    if (!this.room) return;
+    if (!this.room && !this.oldRooms.length) return;
     const now = Date.now();
     // Nothing ran for a while: the device slept. Nothing that was open still is.
-    if (this.lastTick && now - this.lastTick > 20_000) this.room.refresh();
+    if (this.lastTick && now - this.lastTick > 20_000) this.refreshRooms();
     this.lastTick = now;
     const quiet = (id: string, ms: number) => this.now() - (this.heard.get(id) ?? 0) > ms;
     if (this.role === 'guest') {
       const l = this.hostLink;
       if (l && quiet(l.remoteId, l.relayed ? SILENT_RELAYED_MS : SILENT_MS)) {
         this.log('the host is silent, looking for it again');
-        this.room.refresh();
+        this.refreshRooms();
         l.close();
       }
     } else {
       // A guest that stops talking can also mean that our own network changed.
       for (const l of [...this.peers.values()]) {
         if (quiet(l.remoteId, SILENT_GUEST_MS)) l.close();
-        else if (quiet(l.remoteId, SILENT_MS)) this.room.refresh();
+        else if (quiet(l.remoteId, SILENT_MS)) this.refreshRooms();
       }
     }
   }
 
   // ---- host side
 
-  private onGuestLink(link: Link) {
+  private onGuestLink(link: Link, room: Room) {
     link.onMessage = (msg) => {
       this.heard.set(link.remoteId, this.now());
-      this.onGuestMessage(link, msg);
+      this.onGuestMessage(link, msg, room);
     };
     link.onClose = () => {
       if (this.peers.get(link.remoteId) !== link) return;
@@ -630,7 +722,7 @@ export class JamEngine {
     };
   }
 
-  private onGuestMessage(link: Link, msg: WireMessage) {
+  private onGuestMessage(link: Link, msg: WireMessage, room: Room) {
     if (!this.state) return;
     switch (msg.t) {
       case 'hello': {
@@ -638,13 +730,17 @@ export class JamEngine {
           link.send({ t: 'error', message: 'version-mismatch' });
           return;
         }
+        // Kicked while it was still connecting.
+        if (!room.known.includes(link.remoteId)) return link.close();
         this.peers.get(link.remoteId)?.close();
         this.peers.set(link.remoteId, link);
-        let s = addMember(this.state, { id: link.remoteId, name: String(msg.name).slice(0, 40), platform: msg.platform }, this.now());
+        this.roomOf.set(link.remoteId, room);
+        let s = addMember(this.state, { id: link.remoteId, name: String(msg.name).slice(0, 40), platform: isPlatform(msg.platform) ? msg.platform : 'ytmusic' }, this.now());
         const role = this.departedRoles.get(link.remoteId);
         if (role) s = applyAction(s, this.myId, { type: 'setRole', memberId: link.remoteId, role }, this.now()).state;
         this.state = s;
         link.send({ t: 'welcome', youId: link.remoteId, state: s });
+        this.tellLink(link);
         this.broadcastState();
         this.emit();
         break;
@@ -652,13 +748,15 @@ export class JamEngine {
       case 'ping':
         link.send({ t: 'pong', id: msg.id, t0: msg.t0, t1: this.now() });
         break;
-      case 'action':
-        if (!this.peers.has(link.remoteId)) return;
-        this.applyAsHost(link.remoteId, msg.action, link);
+      case 'action': {
+        if (this.peers.get(link.remoteId) !== link) return;
+        const action = cleanAction(msg.action);
+        if (action) this.applyAsHost(link.remoteId, action, link);
         break;
+      }
       case 'profile':
-        if (!this.peers.has(link.remoteId)) return;
-        this.setState(addMember(this.state, { id: link.remoteId, name: String(msg.name).slice(0, 40), platform: msg.platform }, this.now()));
+        if (this.peers.get(link.remoteId) !== link) return;
+        this.setState(addMember(this.state, { id: link.remoteId, name: String(msg.name).slice(0, 40), platform: isPlatform(msg.platform) ? msg.platform : 'ytmusic' }, this.now()));
         break;
       case 'bye':
         link.close();
@@ -685,6 +783,7 @@ export class JamEngine {
     }
     if (res.state.playback.track?.key !== this.state.playback.track?.key) this.endedAt = 0;
     this.setState(res.state);
+    if (res.kicked) void this.newLinkAfterKick();
   }
 
   private setState(s: JamState) {
@@ -766,20 +865,27 @@ export class JamEngine {
   private onHostMessage(msg: WireMessage) {
     switch (msg.t) {
       case 'welcome':
-        this.phase = 'connected';
-        this.error = undefined;
-        this.setState(msg.state);
+      case 'state': {
+        const state = cleanState(msg.state);
+        if (!state) return;
+        if (msg.t === 'welcome') {
+          this.phase = 'connected';
+          this.error = undefined;
+        } else if (this.state && state.version < this.state.version && state.hostId === this.state.hostId) return;
+        this.setState(state);
         break;
-      case 'state':
-        if (!this.state || msg.state.version >= this.state.version || msg.state.hostId !== this.state.hostId) {
-          this.setState(msg.state);
-        }
+      }
+      case 'link':
+        if (msg.secret !== '' && !isValidSecret(String(msg.secret))) return;
+        this.newSecret = msg.secret;
+        this.relinked = true;
+        this.emit();
         break;
       case 'pong':
         this.clock.addSample(msg.t0, msg.t1, this.now());
         break;
       case 'error':
-        this.error = msg.message;
+        this.error = String(msg.message).slice(0, 200);
         this.emit();
         break;
       case 'bye':
@@ -796,19 +902,9 @@ export class JamEngine {
 
   // ---- player following
 
-  /**
-   * One member per platform looks songs up for the whole jam (the result is
-   * shared through the state): the host if it is on that platform, otherwise
-   * whoever has been in the jam longest. Keeps API use independent of the
-   * number of listeners.
-   */
+  /** Do we look songs up for everybody on this platform? Keeps API use independent of the number of listeners. */
   private isResolver(platform: Platform): boolean {
-    const on = this.state?.members.filter((m) => m.platform === platform) ?? [];
-    if (!on.length) return false;
-    const pick =
-      on.find((m) => m.role === 'host') ??
-      on.reduce((a, b) => (b.joinedAt < a.joinedAt || (b.joinedAt === a.joinedAt && b.id < a.id) ? b : a));
-    return pick.id === this.myId;
+    return !!this.state && resolverOf(this.state, platform) === this.myId;
   }
 
   /**
@@ -847,7 +943,8 @@ export class JamEngine {
     if (this.resolving.has(k)) return;
     this.resolving.add(k);
     try {
-      const id = await a.resolve(track);
+      const id = this.found.has(k) ? this.found.get(k)! : await a.resolve(track);
+      this.found.set(k, id);
       this.resolveRetry.delete(k);
       this.resolvedAt.set(k, this.now());
       this.dispatch({ type: 'resolve', trackKey: track.key, platform, id });
@@ -865,7 +962,7 @@ export class JamEngine {
   /** How far is our player from the jam? Only from reports that say something about that. */
   private measure(r: PlayerReport) {
     const s = this.state, p = s?.playback, a = this.opts.adapter();
-    if (!s || !p?.track || !a || this.phase !== 'connected' || !p.playing || !r.playing || r.trackId !== p.track.ids[a.platform] || r.at - this.lastCmdAt < SETTLE_MS) {
+    if (!s || !p?.track || !a || this.phase !== 'connected' || !p.playing || !r.playing || r.trackId !== this.idOn(p.track, a.platform) || r.at - this.lastCmdAt < SETTLE_MS) {
       this.off = [];
       return;
     }
@@ -965,9 +1062,9 @@ export class JamEngine {
       if (r?.playing && this.now() - this.lastCmdAt > GRACE_MS && this.role !== 'host') await this.cmd(() => a.pause());
       return;
     }
-    const id = p.track.ids[a.platform];
+    const id = this.idOn(p.track, a.platform);
     const wasNotFound = this.notFound;
-    this.notFound = !id && !!p.track.notFound?.includes(a.platform);
+    this.notFound = !id && (!!p.track.notFound?.includes(a.platform) || this.found.has(`${p.track.key}|${a.platform}`));
     if (wasNotFound !== this.notFound) this.emit();
     if (!id) {
       // resolveAhead() is looking it up; meanwhile keep quiet if it can't be found.

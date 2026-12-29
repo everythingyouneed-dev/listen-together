@@ -98,6 +98,8 @@ export type WireMessage =
   | { t: 'pong'; id: number; t0: number; t1: number }
   | { t: 'action'; action: Action }
   | { t: 'profile'; name: string; platform: Platform }
+  /** The jam has a new link, because somebody was removed. Empty: ask the host for it. */
+  | { t: 'link'; secret: string }
   | { t: 'error'; message: string }
   | { t: 'bye'; reason: 'kicked' | 'ended' | 'left' };
 

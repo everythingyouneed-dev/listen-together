@@ -184,7 +184,8 @@ export async function readSpotifyShare(): Promise<SpotifyShare> {
 
 function validShare(s: unknown): s is SpotifyShare {
   const v = s as SpotifyShare | null;
-  if (!v || typeof v.at !== 'number' || typeof v.clientId !== 'string') return false;
+  // A moment in the future would win from everything that comes after it.
+  if (!v || !(v.at <= Date.now() + 5 * 60_000) || typeof v.clientId !== 'string') return false;
   if (v.clientId && !/^[0-9a-f]{32}$/.test(v.clientId)) return false;
   if (v.token === null) return true;
   const t = v.token;

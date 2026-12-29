@@ -33,12 +33,12 @@ export class World {
     (globalThis as { WebSocket: unknown }).WebSocket = FakeSocket; (globalThis as { RTCPeerConnection: unknown }).RTCPeerConnection = FakePc;
     // Encryption takes real time. The virtual clock waits for it.
     const s = crypto.subtle as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
-    for (const k of ['encrypt', 'decrypt', 'importKey', 'deriveBits', 'deriveKey']) { const f = s[k]!.bind(crypto.subtle); s[k] = (...a) => { w.crypto++; return f(...a).finally(() => w.crypto--); }; }
+    for (const k of ['encrypt', 'decrypt', 'importKey', 'deriveBits', 'deriveKey', 'digest']) { const f = s[k]!.bind(crypto.subtle); s[k] = (...a) => { w.crypto++; return f(...a).finally(() => w.crypto--); }; }
     current = this;
   }
   uninstall() {
     Date.now = real.now; performance.now = real.perf; globalThis.setTimeout = real.timeout; globalThis.setInterval = real.interval; globalThis.clearTimeout = real.clear; globalThis.clearInterval = real.clearI;
-    for (const k of ['encrypt', 'decrypt', 'importKey', 'deriveBits', 'deriveKey']) delete (crypto.subtle as unknown as Record<string, unknown>)[k];
+    for (const k of ['encrypt', 'decrypt', 'importKey', 'deriveBits', 'deriveKey', 'digest']) delete (crypto.subtle as unknown as Record<string, unknown>)[k];
   }
   private async settle() { do { for (let i = 0; i < 3; i++) await new Promise<void>((r) => real.immediate(r)); } while (this.crypto > 0); }
   /** Lets time pass. */
@@ -149,7 +149,7 @@ export class SimPlayer implements PlayerAdapter {
   setRate?: (rate: number) => Promise<void>;
   /** The network is too slow: silence, and then it goes on where it was. */
   stall(ms: number) { this.now(); this.waitUntil = Math.max(this.waitUntil, this.d.w.t + ms); this.soon(); }
-  async resolve(t: Track) { return t.ids[this.platform] ?? `x-${t.key}`; } async search() { return []; }
+  async resolve(t: Track) { return t.ids[this.platform] ?? `x-${t.key.replace(/\W/g, '-')}`; } async search() { return []; }
   report(): PlayerReport { const pos = this.now(), t = this.id ? this.d.library.get(this.id) : undefined; return { trackId: this.id, track: t, positionMs: Math.max(0, Math.round(pos + (this.d.w.random() * 2 - 1) * this.kind.noise)), playing: this.playing, at: Date.now() }; }
   tell() { if (!this.ready) return; const r = this.report(); this.d.w.after(5 + this.d.w.random() * 40, () => this.d.run(() => this.d.engine.handleReport(r))); }
   /** At the end the player of YouTube goes on with something of its own. */
@@ -172,7 +172,7 @@ export class Device {
   move(gap = 1500, told = true) { this.net++; this.online = false; for (const s of this.w.sockets) if (s.device === this) s.lost = true; this.w.after(gap, () => { this.online = true; if (told) this.run(() => this.engine.networkChanged()); }); }
 }
 const library = new Map<string, Track>();
-export function song(id: string, seconds = 200): Track { const t: Track = { key: `ytmusic:${id}`, title: `Song ${id}`, artists: ['Someone'], durationMs: seconds * 1000, ids: { ytmusic: id } }; library.set(id, t); library.set(`x-${t.key}`, t); return t; }
+export function song(id: string, seconds = 200): Track { const t: Track = { key: `ytmusic:${id}`, title: `Song ${id}`, artists: ['Someone'], durationMs: seconds * 1000, ids: { ytmusic: id } }; library.set(id, t); library.set(`x-${t.key.replace(/\W/g, '-')}`, t); return t; }
 
 /** How far apart everyone hears the music, sampled ten times a second. */
 export class Meter {

@@ -8,6 +8,8 @@
  *   - `key`:   AES-GCM-256 key that encrypts every signaling message
  */
 
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
+
 // The page is in the everythingyouneed repo: tools/listen-together/join/index.html.
 export const JOIN_BASE_URL = 'https://everythingyouneed.dev/tools/listen-together/join/';
 const SECRET_BYTES = 16;
@@ -34,6 +36,31 @@ export function newSecret(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(SECRET_BYTES)));
 }
 
+/**
+ * What makes one device the host of a link. The secret of the link is a fingerprint of the host's key and a random `proof`,
+ * so everybody with the link can check who the host is, and nobody else can pretend to be.
+ */
+export interface HostKey {
+  secret: string;
+  sk: Uint8Array;
+  proof: string;
+}
+
+async function fingerprint(pubkey: string, proof: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', enc.encode(`listen-together/host|${pubkey}|${proof}`));
+  return toBase64Url(new Uint8Array(hash).slice(0, SECRET_BYTES));
+}
+
+export async function newHostKey(): Promise<HostKey> {
+  const sk = generateSecretKey(), proof = newSecret();
+  return { secret: await fingerprint(getPublicKey(sk), proof), sk, proof };
+}
+
+/** Is this really the host of the link? */
+export async function isHostKey(secret: string, pubkey: string, proof: unknown): Promise<boolean> {
+  return typeof proof === 'string' && proof.length < 100 && (await fingerprint(pubkey, proof)) === secret;
+}
+
 export function isValidSecret(s: string): boolean {
   if (!/^[A-Za-z0-9_-]{22}$/.test(s)) return false;
   return fromBase64Url(s).length === SECRET_BYTES;
@@ -52,6 +79,7 @@ export function parseLink(input: string): string | null {
 }
 
 export interface RoomKeys {
+  secret: string;
   topic: string;
   key: CryptoKey;
 }
@@ -74,7 +102,7 @@ export async function deriveRoomKeys(secret: string): Promise<RoomKeys> {
     false,
     ['encrypt', 'decrypt'],
   );
-  return { topic: 'lt1-' + toHex(new Uint8Array(topicBits)), key };
+  return { secret, topic: 'lt1-' + toHex(new Uint8Array(topicBits)), key };
 }
 
 /** Encrypts to base64url(iv[12] || ciphertext). */

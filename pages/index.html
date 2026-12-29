@@ -79,6 +79,8 @@
             checking: 'Extensie zoeken…',
             noLink: 'Open een jam-link om mee te luisteren.',
             invalid: 'Deze link is ongeldig.',
+            asking: 'Antwoord in het venster van de extensie.',
+            refused: 'Je luistert niet mee.',
             connecting: 'Verbinden met de jam…',
             reconnecting: 'Verbinding herstellen…',
             connected: 'Je luistert mee!',
@@ -101,6 +103,8 @@
             checking: 'Looking for the extension…',
             noLink: 'Open a jam link to listen along.',
             invalid: 'This link is not valid.',
+            asking: 'Answer in the window of the extension.',
+            refused: 'You did not join.',
             connecting: 'Connecting to the jam…',
             reconnecting: 'Reconnecting…',
             connected: "You're listening along!",
@@ -159,13 +163,15 @@
         switch (v.phase) {
           case 'invalid':
             return setStatus('bad', T.invalid);
+          case 'asking':
+            return setStatus('wait', T.asking);
           case 'starting':
           case 'connecting':
             return setStatus('wait', T.connecting);
           case 'reconnecting':
             return setStatus('wait', T.reconnecting);
           case 'ended':
-            return setStatus('bad', v.endReason === 'kicked' ? T.kicked : T.ended);
+            return setStatus('bad', v.endReason === 'kicked' ? T.kicked : v.endReason === 'refused' ? T.refused : T.ended);
           case 'connected': {
             const parts = [v.hostName ? T.by(v.hostName) : v.jamName, T.members(v.members)].filter(Boolean).join(' · ');
             let hint = '';

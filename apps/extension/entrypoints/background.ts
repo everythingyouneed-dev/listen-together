@@ -1,9 +1,9 @@
 import { browser } from 'wxt/browser';
-import { appLinkInfo, startAppLink, syncWithApp } from '@/lib/app-link';
+import { appLinkInfo, linkWithApp, startAppLink, syncWithApp } from '@/lib/app-link';
 import { createEngineHost, type BgCall } from '@/lib/engine-host';
-import { joinView, panelAction, panelView } from '@/lib/join-view';
+import { linkView, panelAction, panelView } from '@/lib/join-view';
 import { isValidSecret, type EngineView } from '@lt/core';
-import type { AnyMessage, BgRequest, EngineRequest, EngineSettings } from '@/lib/messages';
+import type { AnyMessage, BgRequest, EngineRequest, EngineSettings, HostView } from '@/lib/messages';
 import { listen, send } from '@/lib/rpc';
 import { loadSettings, saveSettings, SETTINGS_KEY } from '@/lib/settings';
 import { SPOTIFY_SETUP_KEY, SPOTIFY_TOKEN_KEY, spotifyConnected, spotifyInfo, spotifyLogin, spotifyLogout, spotifyToken } from '@/lib/spotify-auth';
@@ -51,6 +51,20 @@ export default defineBackground(() => {
     return undefined;
   }
 
+  /**
+   * A link can be anywhere, also behind a page that opens it by itself. Joining tells your name to the others and lets them
+   * choose what you hear, so the person answers first, in a window of the extension (the app shows the question itself).
+   */
+  let askWindow: number | undefined;
+  async function askToJoin(secret: string): Promise<boolean> {
+    const v = await engineCall<HostView>({ to: 'engine', type: 'ask', secret });
+    if (v?.asked !== 'open' || !browser.windows?.create) return !!v;
+    // The page can ask again (it was reloaded): one window is enough.
+    if (askWindow !== undefined && (await browser.windows.update(askWindow, { focused: true }).catch(() => null))) return true;
+    askWindow = (await browser.windows.create({ url: browser.runtime.getURL('/popup.html#ask'), type: 'popup', width: 400, height: 520, focused: true }).catch(() => null))?.id;
+    return true;
+  }
+
   async function handle(msg: BgRequest): Promise<unknown> {
     switch (msg.type) {
       case 'myTabId':
@@ -66,7 +80,7 @@ export default defineBackground(() => {
       case 'engine':
         return engineCall(msg.msg);
       case 'join':
-        return engineCall({ to: 'engine', type: 'join', secret: msg.secret });
+        return askToJoin(msg.secret);
       case 'toTab':
         try {
           return (await browser.tabs.sendMessage(msg.tabId, msg.msg)) ?? null;
@@ -98,6 +112,8 @@ export default defineBackground(() => {
         return spotifyInfo();
       case 'appLinkInfo':
         return appLinkInfo();
+      case 'appLinkStart':
+        return linkWithApp();
       case 'spotifySetupStart':
         await browser.storage.local.set({ [SPOTIFY_SETUP_KEY]: Date.now() });
         await browser.tabs.create({ url: 'https://developer.spotify.com/dashboard/create', active: true });
@@ -143,11 +159,11 @@ export default defineBackground(() => {
       return true;
     }
     if (m?.type === 'join' && typeof m.secret === 'string' && isValidSecret(m.secret)) {
-      void engineCall({ to: 'engine', type: 'join', secret: m.secret }).then(() => sendResponse(true));
+      void askToJoin(m.secret).then(sendResponse);
       return true;
     }
     if (m?.type === 'view') {
-      void engineCall<EngineView>({ to: 'engine', type: 'getView' }).then((v) => sendResponse(v && joinView(v)));
+      void engineCall<HostView>({ to: 'engine', type: 'getView' }).then((v) => sendResponse(v && linkView(v)));
       return true;
     }
     return false;

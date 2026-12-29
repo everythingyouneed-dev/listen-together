@@ -12,15 +12,18 @@
     "build": "npm run build -w @lt/app && node scripts/build.mjs",
     "start": "npm run build && electron .",
     "dist": "npm run build && node ../../node_modules/electron/install.js && electron-builder --publish never",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "vitest run"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
     "dbus-next": "^0.10.2",
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "esbuild": "^0.28.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "dev.everythingyouneed.listentogether",

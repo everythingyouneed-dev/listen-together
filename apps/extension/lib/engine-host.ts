@@ -18,6 +18,9 @@ import { SpotifyWebAdapter, YtMusicAdapter } from './adapters/tab';
 import type { BgRequest, EngineRequest, EngineSettings, HostView, SearchResult, YtReport } from './messages';
 import { send } from './rpc';
 
+/** A question nobody answered is gone after this long. */
+const ASK_MS = 5 * 60_000;
+
 export type BgCall = <T = unknown>(msg: BgRequest) => Promise<T | undefined>;
 
 export function createEngineHost(bg: BgCall) {
@@ -25,7 +28,11 @@ export function createEngineHost(bg: BgCall) {
   let adaptersRunning = false;
   let openedTab = false;
 
-  const emit = () => engine && broadcast(engine.view());
+  /** A link that asks to join, until the person answers. */
+  let ask: { secret: string; at: number } | null = null;
+  let refused = false;
+
+  const emit = () => engine && broadcast();
   const spotifyApi: SpotifyAdapter = new SpotifyAdapter(
     bg,
     (r) => adapter() === spotifyApi && engine.handleReport(r),
@@ -97,10 +104,14 @@ export function createEngineHost(bg: BgCall) {
     if ((other === 'spotify' ? spWeb : yt).status() !== 'no-player') setPlatform(other);
   }
 
-  const hostView = (): HostView => ({ ...engine.view(), ytTab: yt.playerTab, spTab: spWeb.playerTab });
+  const asked = (): HostView['asked'] => {
+    if (ask && Date.now() - ask.at > ASK_MS) ask = null;
+    return ask ? 'open' : refused ? 'no' : null;
+  };
+  const hostView = (): HostView => ({ ...engine.view(), ytTab: yt.playerTab, spTab: spWeb.playerTab, asked: asked() });
 
-  function broadcast(view: EngineView) {
-    void send({ to: 'ui', type: 'view', view });
+  function broadcast() {
+    void send({ to: 'ui', type: 'view', view: hostView() });
   }
 
   function syncApiAdapter() {
@@ -139,7 +150,7 @@ export function createEngineHost(bg: BgCall) {
         void bg({ to: 'bg', type: 'openSpotify', trackId: track?.ids.spotify });
       }
     }
-    broadcast(view);
+    broadcast();
   }
 
   function applySettings(next: EngineSettings) {
@@ -181,8 +192,27 @@ export function createEngineHost(bg: BgCall) {
         pickPlatform(msg.platform);
         await engine.host();
         return hostView();
+      case 'ask': {
+        const v = engine.view();
+        // Already in this jam.
+        if (jamActive() && v.link?.endsWith(`#${msg.secret}`)) return hostView();
+        ask = { secret: msg.secret, at: Date.now() };
+        refused = false;
+        emit();
+        return hostView();
+      }
+      case 'answer': {
+        const secret = asked() === 'open' ? ask!.secret : null;
+        ask = null;
+        refused = !msg.yes;
+        if (secret && msg.yes) return handle({ to: 'engine', type: 'join', secret, platform: msg.platform });
+        emit();
+        return hostView();
+      }
       case 'join':
         openedTab = false;
+        ask = null;
+        refused = false;
         pickPlatform(msg.platform);
         await engine.join(msg.secret);
         return hostView();

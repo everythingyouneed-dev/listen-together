@@ -1,4 +1,5 @@
 import { can, positionAt, type Action, type EngineView, type PermissionKey } from '@lt/core';
+import type { HostView } from './messages';
 
 /** What the join page may know about the jam. */
 export function joinView(v: EngineView) {
@@ -13,6 +14,13 @@ export function joinView(v: EngineView) {
     playerStatus: v.player.status,
     endReason: v.endReason,
   };
+}
+
+/** The same for the page of a link: that one waits until the person answered (engine-host.ts, 'ask'). */
+export function linkView(v: HostView) {
+  if (v.asked === 'open') return { ...joinView(v), phase: 'asking' as const };
+  if (v.asked === 'no') return { ...joinView(v), phase: 'ended' as const, endReason: 'refused' as const };
+  return joinView(v);
 }
 
 /** The control panel on tools/listen-together of our site: what it shows. The key of the jam is only in the answer to 'link'. */

@@ -6,7 +6,7 @@
  * which keeps signaling down to a single offer and answer.
  */
 import { NostrSignaling, type SignalMessage } from './signaling';
-import { randomId, type RoomKeys } from './link';
+import { type HostKey, isHostKey, randomId, type RoomKeys } from './link';
 import type { WireMessage } from './types';
 
 export const DEFAULT_ICE: RTCIceServer[] = [
@@ -21,6 +21,10 @@ const CONNECT_TIMEOUT_MS = 20_000;
 const FALLBACK_MS = 4500;
 /** An offer or answer that got lost is sent again after this long. */
 const RESEND_MS = 2500;
+/** Hosts before 0.8.1 cannot prove who they are. Only when nobody who can has answered for this long, we take their word. */
+const UNPROVEN_MS = 4000;
+/** No message of a jam is this long. */
+const MOST_CHARS = 1_000_000;
 
 async function gathered(pc: RTCPeerConnection): Promise<string> {
   if (pc.iceGatheringState !== 'complete') {
@@ -175,8 +179,10 @@ export class PeerLink implements Link {
     dc.onopen = () => this.onOpen();
     dc.onclose = () => this.close();
     dc.onmessage = (ev) => {
+      const raw = String(ev.data);
+      if (raw.length > MOST_CHARS) return;
       try {
-        this.onMessage(JSON.parse(String(ev.data)) as WireMessage);
+        this.onMessage(JSON.parse(raw) as WireMessage);
       } catch {
         /* ignore malformed */
       }
@@ -209,7 +215,12 @@ export class PeerLink implements Link {
   }
 
   send(msg: WireMessage): void {
-    if (this.open) this.dc!.send(JSON.stringify(msg));
+    if (!this.open) return;
+    try {
+      this.dc!.send(JSON.stringify(msg));
+    } catch {
+      /* too big for this connection, or just closing: the others still have to get it */
+    }
   }
 
   close(): void {
@@ -229,6 +240,8 @@ export interface RoomOptions {
   keys: RoomKeys;
   peerId: string;
   role: 'host' | 'guest';
+  /** Host: the key that belongs to the link. */
+  host?: HostKey;
   relays?: string[];
   iceServers?: RTCIceServer[];
   /** A data channel to a peer is open. */
@@ -251,6 +264,15 @@ export class Room {
   /** Conversations over the relays, by the other member. */
   private relayed = new Map<string, RelayLink>();
   private told = new WeakSet<RelayLink>();
+  /**
+   * Whose key belongs to which member. Everybody in the jam sees the ids of the others, so an id alone proves nothing: the
+   * first key that used it owns it.
+   */
+  private keyOf = new Map<string, string>();
+  /** Guest: the key of the host, once we know it. */
+  private hostKey = '';
+  private since = 0;
+  private locked = false;
   private firstOffer = 0;
   private refreshed = 0;
   private hellosSent = 0;
@@ -263,7 +285,8 @@ export class Room {
       keys: opts.keys,
       peerId: opts.peerId,
       relays: opts.relays,
-      onMessage: (m) => void this.onSignal(m),
+      sk: opts.host?.sk,
+      onMessage: (m, key) => void this.onSignal(m, key),
       onStatus: (n) => {
         // Guest: say hello as soon as the first relay is up instead of waiting for the next tick.
         if (n > 0 && this.relaysUp === 0 && this.opts.role === 'guest' && !this.connected && this.helloTimer) {
@@ -279,7 +302,40 @@ export class Room {
     return this.signaling.connectedRelays;
   }
 
+  /** Host: from now on only these members can come back. The link is dead for everybody else. */
+  lock(members: string[]): void {
+    this.locked = true;
+    for (const id of [...this.keyOf.keys()]) if (!members.includes(id)) this.forget(id);
+  }
+  /** The members that can come back here. */
+  get known(): string[] {
+    return [...this.keyOf.keys()];
+  }
+  private forget(id: string) {
+    this.keyOf.delete(id);
+    this.pending.get(id)?.link?.close();
+    this.pending.delete(id);
+  }
+
+  /** Is this message really from the one it says it is from? */
+  private async trusted(m: SignalMessage, key: string): Promise<boolean> {
+    if (this.opts.role === 'host') {
+      const owner = this.keyOf.get(m.from);
+      if (owner) return owner === key;
+      if (m.type !== 'hello' || this.locked) return false;
+      this.keyOf.set(m.from, key);
+      return true;
+    }
+    if (this.hostKey) return key === this.hostKey;
+    if (m.type !== 'offer' && m.type !== 'link') return false;
+    if (m.proof === undefined) return performance.now() - this.since > UNPROVEN_MS;
+    if (!(await isHostKey(this.opts.keys.secret, key, m.proof))) return false;
+    this.hostKey ||= key;
+    return this.hostKey === key;
+  }
+
   start(): void {
+    this.since = performance.now();
     this.signaling.start();
     if (this.opts.role === 'guest') this.startHello();
   }
@@ -344,7 +400,7 @@ export class Room {
     return link;
   }
 
-  private track(link: PeerLink, sid: string, sdp: string) {
+  private track(link: PeerLink, sid: string, sdp: string, key: string) {
     this.pending.set(link.remoteId, { sid, link, at: Date.now(), sdp, sentAt: Date.now() });
     const short = link.remoteId.slice(0, 4);
     link.onLog = (l) => this.log(`[${short}] ${l}`);
@@ -362,6 +418,7 @@ export class Room {
         // The relays were faster. That works too.
         if (this.connected) return link.close();
         this.connected = true;
+        this.hostKey ||= key;
         clearInterval(this.helloTimer);
         // The host link is up; stop talking to relays until we need them again.
         this.signaling.stop();
@@ -376,7 +433,9 @@ export class Room {
     };
   }
 
-  private async onSignal(m: SignalMessage) {
+  private async onSignal(m: SignalMessage, key: string) {
+    if (!(await this.trusted(m, key))) return;
+    const proof = this.opts.host?.proof;
     const short = m.from.slice(0, 4);
     if (m.type === 'data') {
       const l = this.relayed.get(m.from);
@@ -400,7 +459,7 @@ export class Room {
           }
           if (!l) this.relayed.set(m.from, (l = this.relayLink(m.from, randomId(6))));
           // Again when it asks again: then the first answer got lost.
-          await this.signaling.send({ type: 'link', to: m.from, sid: l.sid });
+          await this.signaling.send({ type: 'link', to: m.from, sid: l.sid, proof });
           return;
         }
         const p = this.pending.get(m.from);
@@ -408,7 +467,7 @@ export class Room {
           // Already busy. Still a hello and no answer: the offer or the answer got lost.
           if (p.sdp && !p.answered && Date.now() - p.sentAt! > RESEND_MS) {
             p.sentAt = Date.now();
-            await this.signaling.send({ type: 'offer', to: m.from, sid: p.sid, sdp: p.sdp });
+            await this.signaling.send({ type: 'offer', to: m.from, sid: p.sid, sdp: p.sdp, proof });
           }
           return;
         }
@@ -419,9 +478,9 @@ export class Room {
         this.log(`[${short}] hello received, preparing offer`);
         const { link, sdp } = await PeerLink.offer(m.from, this.ice);
         if (this.pending.get(m.from)?.sid !== sid) return link.close();
-        this.track(link, sid, sdp);
+        this.track(link, sid, sdp, key);
         this.log(`[${short}] offer sent (${describeCandidates(sdp)})`);
-        await this.signaling.send({ type: 'offer', to: m.from, sid, sdp });
+        await this.signaling.send({ type: 'offer', to: m.from, sid, sdp, proof });
       } else if (m.type === 'answer') {
         const p = this.pending.get(m.from);
         if (!p?.link || p.sid !== m.sid) return; // stale answer
@@ -436,6 +495,7 @@ export class Room {
     } else if (m.type === 'link' && !this.connected) {
       this.log(`[${short}] no direct connection, going over the relays`);
       this.connected = true;
+      this.hostKey ||= key;
       clearInterval(this.helloTimer);
       const l = this.relayLink(m.from, m.sid);
       this.relayed.set(m.from, l);
@@ -453,7 +513,7 @@ export class Room {
       this.log(`[${short}] offer received (${describeCandidates(m.sdp)})`);
       const { link, sdp } = await PeerLink.answer(m.from, m.sdp, this.ice);
       if (this.pending.get(m.from)?.sid !== m.sid) return link.close();
-      this.track(link, m.sid, sdp);
+      this.track(link, m.sid, sdp, key);
       this.log(`[${short}] answer sent (${describeCandidates(sdp)})`);
       await this.signaling.send({ type: 'answer', to: m.from, sid: m.sid, sdp });
     }

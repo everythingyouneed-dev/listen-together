@@ -37,6 +37,9 @@ export type EngineRequest =
   /** Swiping: the player without a jam. 'host' turns it into one. */
   | { to: 'engine'; type: 'solo'; platform?: Platform }
   | { to: 'engine'; type: 'join'; secret: string; platform?: Platform }
+  /** A link asks to join: from a web page, or opened in the app. Anybody can put such a link anywhere, so first the person says yes. */
+  | { to: 'engine'; type: 'ask'; secret: string }
+  | { to: 'engine'; type: 'answer'; yes: boolean; platform?: Platform }
   | { to: 'engine'; type: 'leave' }
   | { to: 'engine'; type: 'dispatch'; action: Action }
   | { to: 'engine'; type: 'search'; query: string }
@@ -49,7 +52,7 @@ export type EngineRequest =
   | { to: 'engine'; type: 'ping' };
 
 /** What the engine host returns for getView: the engine's view plus the YT Music tab the jam plays in. */
-export type HostView = EngineView & { ytTab: number | null; spTab: number | null };
+export type HostView = EngineView & { ytTab: number | null; spTab: number | null; /** What happened to the last link that asked to join. open: waiting for an answer. */ asked: 'open' | 'no' | null };
 
 export type SearchResult = { ok: true; tracks: Track[] } | { ok: false; error: string };
 
@@ -60,6 +63,7 @@ export type BgRequest =
   | { to: 'bg'; type: 'getEngineSettings' }
   /** The engine noticed where the user listens: remember it. */
   | { to: 'bg'; type: 'setPlatform'; platform: Platform }
+  /** Asks the person first, see 'ask'. */
   | { to: 'bg'; type: 'join'; secret: string }
   | { to: 'bg'; type: 'engine'; msg: EngineRequest }
   | { to: 'bg'; type: 'toTab'; tabId: number; msg: TabRequest }
@@ -68,6 +72,7 @@ export type BgRequest =
   | { to: 'bg'; type: 'spotifyLogout' }
   | { to: 'bg'; type: 'spotifyInfo' }
   | { to: 'bg'; type: 'appLinkInfo' }
+  | { to: 'bg'; type: 'appLinkStart' }
   | { to: 'bg'; type: 'openSpotify'; trackId?: string }
   /** Opens the Spotify dashboard and remembers that the user is setting up an app for us. */
   | { to: 'bg'; type: 'spotifySetupStart' }
@@ -83,7 +88,7 @@ export type TabRequest =
   | { to: 'tab'; type: 'yt' | 'sp'; cmd: 'search'; query: string };
 
 /** Broadcast from the engine to open extension pages. */
-export type UiMessage = { to: 'ui'; type: 'view'; view: EngineView };
+export type UiMessage = { to: 'ui'; type: 'view'; view: HostView };
 
 /** Omit that distributes over union members. */
 export type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

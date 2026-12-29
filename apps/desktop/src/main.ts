@@ -19,15 +19,16 @@
  *
  * The browser extension on the same computer can share its Spotify connection
  * with the app (and the other way round) over a small server on 127.0.0.1
- * that only answers browser extensions: see linkServer() below and the
+ * that only answers an extension the user linked: see link-server.ts and the
  * extension's lib/app-link.ts.
  */
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, Notification, protocol, session, shell, Tray, WebContentsView } from 'electron';
-import { existsSync, readFileSync } from 'node:fs';
-import http from 'node:http';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, session, shell, Tray, WebContentsView } from 'electron';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { autoUpdater } from 'electron-updater';
+import { hostAllowed } from './hosts';
+import { createLinkServer, LINK_PORT } from './link-server';
 import { SpotifyMpris } from './mpris';
 
 type Kind = 'yt' | 'sp';
@@ -39,20 +40,14 @@ interface Rect {
 }
 
 const SCHEME = 'listentogether';
-/** Port of the loopback server (the extension link) and of the Spotify login redirect. */
-const LINK_PORT = 43821;
 /** Loopback redirect for the Spotify login: the auth window catches it before it loads. */
 const REDIRECT = `http://127.0.0.1:${LINK_PORT}/spotify`;
-/** Origins of browser extensions (Chrome/Edge, Firefox). Web pages can never send these. */
-const EXTENSION_ORIGIN = /^(chrome-extension|moz-extension):\/\/[a-z0-9-]+$/i;
 const YT_HOME = 'https://music.youtube.com/';
 const YT_PARTITION = 'persist:ytmusic';
 /** The Spotify login window (Web API): its own session, so the login is remembered. */
 const SPOTIFY_LOGIN_PARTITION = 'persist:spotify-login';
 const ROOT = path.join(__dirname, '..');
 const APP_DIR = path.join(ROOT, 'app');
-/** Sites that may load inside a player (logins included); anything else opens in the browser. */
-const PLAYER_HOSTS = [/(^|\.)youtube\.com$/, /(^|\.)google\.[a-z.]+$/, /(^|\.)gstatic\.com$/];
 
 // Development: a separate profile (LT_USER_DATA=/some/dir npm start).
 if (process.env.LT_USER_DATA) app.setPath('userData', process.env.LT_USER_DATA);
@@ -89,14 +84,6 @@ function findLink(argv: string[]): string | null {
 }
 
 const isHttp = (url: string) => /^https?:\/\//i.test(url);
-function hostAllowed(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return PLAYER_HOSTS.some((re) => re.test(host));
-  } catch {
-    return false;
-  }
-}
 
 function send(channel: string, ...args: unknown[]) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
@@ -149,11 +136,15 @@ async function createPlayer(kind: Kind): Promise<WebContentsView> {
     else if (isHttp(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
-  wc.on('will-navigate', (e, url) => {
-    if (!hostAllowed(url)) {
-      e.preventDefault();
-      if (isHttp(url)) void shell.openExternal(url);
-    }
+  const stay = (e: { preventDefault(): void }, url: string) => {
+    if (hostAllowed(url)) return;
+    e.preventDefault();
+    if (isHttp(url)) void shell.openExternal(url);
+  };
+  wc.on('will-navigate', (e) => stay(e, e.url));
+  // A link of YouTube itself can lead anywhere. Only the login of Google may go on to another one (accounts of a company or school).
+  wc.on('will-redirect', (e) => {
+    if (e.isMainFrame && !wc.getURL().startsWith('https://accounts.google.com/')) stay(e, e.url);
   });
   wc.on('did-finish-load', () => send('player:event', kind, { type: 'loaded', url: wc.getURL() }));
   wc.on('render-process-gone', () => wc.reload());
@@ -224,7 +215,7 @@ function authFlow(url: string): Promise<string | null> {
       if (target.startsWith(REDIRECT)) finish(target);
     });
     auth.webContents.setWindowOpenHandler(({ url: u }) => {
-      if (isHttp(u)) void auth.webContents.loadURL(u);
+      if (/^https:\/\//i.test(u)) void auth.webContents.loadURL(u);
       return { action: 'deny' };
     });
     auth.on('closed', () => finish(null));
@@ -289,59 +280,41 @@ function askPage(op: 'get' | 'put', body?: unknown): Promise<unknown> {
   });
 }
 
-/**
- * GET/POST http://127.0.0.1:43821/lt/spotify: the extension's side of the
- * Spotify sharing. Only for browser extensions: requests must come from an
- * extension origin (or none, as an extension with host permission may send)
- * and carry X-Listen-Together, which a web page cannot add without a CORS
- * preflight that this server refuses.
- */
-function linkServer() {
-  const server = http.createServer((req, res) => {
-    const origin = req.headers.origin;
-    const fromExtension = !origin || EXTENSION_ORIGIN.test(origin);
-    const cors: Record<string, string> = origin && fromExtension ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
-    const url = req.url ?? '';
-    const end = (status: number, body?: unknown) => {
-      res.writeHead(status, body === undefined ? cors : { ...cors, 'Content-Type': 'application/json' });
-      res.end(body === undefined ? undefined : JSON.stringify(body));
-    };
+/** The browser extensions that may ask (hashes of their keys). */
+const LINKED_FILE = () => path.join(app.getPath('userData'), 'linked-extensions.json');
+function linkedKeys(): string[] {
+  try {
+    const list: unknown = JSON.parse(readFileSync(LINKED_FILE(), 'utf8'));
+    return Array.isArray(list) ? list.filter((h): h is string => typeof h === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveLinkedKeys(hashes: string[]) {
+  writeFileSync(LINKED_FILE(), JSON.stringify(hashes), { mode: 0o600 });
+  updateTrayMenu();
+}
 
-    if (url.startsWith('/spotify')) return end(204); // the login redirect, should a window ever load it
-    if (!url.startsWith('/lt/spotify') || req.headers.host !== `127.0.0.1:${LINK_PORT}` || !fromExtension) return end(404);
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        ...cors,
-        'Access-Control-Allow-Methods': 'GET, POST',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Listen-Together',
-        'Access-Control-Allow-Private-Network': 'true',
-        'Access-Control-Max-Age': '600',
-      });
-      return res.end();
-    }
-    if (req.headers['x-listen-together'] !== '1') return end(403);
-
-    if (req.method === 'GET') {
-      void askPage('get').then((share) => (share === undefined ? end(503) : end(200, share)));
-      return;
-    }
-    if (req.method !== 'POST') return end(405);
-    let raw = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk: string) => {
-      raw += chunk;
-      if (raw.length > 64 * 1024) req.destroy();
-    });
-    req.on('end', () => {
-      let body: unknown;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        return end(400);
-      }
-      void askPage('put', body).then((applied) => (applied === undefined ? end(503) : end(200, { applied: applied === true })));
-    });
+async function confirmLink(code: string): Promise<boolean> {
+  showWindow();
+  const { response } = await dialog.showMessageBox(win!, {
+    type: 'question',
+    title: 'Listen Together',
+    message: 'Link the browser extension?',
+    detail:
+      `Code: ${code}\n\nOnly choose "Link" when you just clicked "Link with the app" in the Listen Together extension and it shows the same code. ` +
+      'The extension and this app then share your Spotify connection.',
+    buttons: ['Do not link', 'Link'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
   });
+  return response === 1;
+}
+
+/** See link-server.ts. */
+function linkServer() {
+  const server = createLinkServer({ share: askPage, confirm: confirmLink, keys: { read: linkedKeys, write: saveLinkedKeys } });
   // Port taken (another program): no extension link, the rest of the app works as before.
   server.on('error', (e) => console.warn(`Extension link unavailable: ${e.message}`));
   server.listen(LINK_PORT, '127.0.0.1');
@@ -431,6 +404,7 @@ function updateTrayMenu() {
     Menu.buildFromTemplate([
       { label: 'Listen Together', click: showWindow },
       ...(updateReady ? [{ label: `Restart to update (${updateReady})`, click: installUpdate }] : []),
+      ...(linkedKeys().length ? [{ label: 'Unlink the browser extension', click: () => saveLinkedKeys([]) }] : []),
       { type: 'separator' },
       {
         label: 'Quit',

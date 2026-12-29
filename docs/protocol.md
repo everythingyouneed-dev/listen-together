@@ -15,23 +15,31 @@ Versions before 0.1.5 make links to `https://klaasvm.github.io/listen-together/#
 - The keys come from HKDF-SHA256 with input key = `secret` bytes and salt = UTF-8 `listen-together/v1`:
   - `topic` = `"lt1-" + hex(HKDF(info="topic", 16 bytes))`: the public room id
   - `key` = `HKDF(info="key", 32 bytes)`: the AES-GCM-256 key
+- From 0.8.1 the secret also says who the host is. The host makes a Nostr key pair and a `proof` (16 random bytes, base64url), and
+  `secret` = the first 16 bytes of `SHA-256("listen-together/host|" + pubkey as hex + "|" + proof)`. The link looks the same.
 
 ## 2. Signaling over Nostr
 
 - Relays (default): `relay.damus.io`, `nos.lol`, `relay.primal.net`, `relay.nostr.band`, `nostr.mom`, `relay.snort.social`. Connect to all of them and drop duplicates by event id.
-- Each client generates a throwaway Nostr keypair for each session.
+- Each client generates a throwaway Nostr keypair for each session. The host uses the one that belongs to the link.
 - Subscribe: `["REQ", <sub>, {"kinds":[25050], "#t":[topic], "since": now-900}]`. The same request again every 45 s: a relay that does not answer within 10 s gets a new socket
 - Publish: a signed event of kind `25050` (ephemeral) with tags `[["t", topic]]`. The content is `base64url(iv[12] || AES-GCM(key, iv, JSON(message)))`.
 - Ignore a message when it fails to decrypt, when it comes from yourself, when `ts` is more than 15 minutes off (clocks of devices differ), or when it has a `to` that is not your peer id.
+- **Who sent it.** Everybody in the jam has the room key and sees the ids of the others, so neither proves anything. From 0.8.1
+  every client checks the signature of the event (NIP-01), and:
+  - the host keeps which key used an id first, and ignores that id from any other key;
+  - a guest only accepts an `offer` or `link` of which the `proof` fits the secret and the key that signed it, and from then on only
+    that key. A `proof` that does not fit is ignored. Hosts before 0.8.1 send none: a guest takes such an offer only when it has
+    been looking for more than 4 s, and then keeps to that key.
 
 Messages:
 
 | type     | fields                           | sent by                                    |
 |----------|----------------------------------|--------------------------------------------|
 | `hello`  | `from, relay?, ts`               | guest, every 3 s until it is connected     |
-| `offer`  | `from, to, sid, sdp, ts`         | host, in reply to `hello`                  |
+| `offer`  | `from, to, sid, sdp, proof?, ts` | host, in reply to `hello`                  |
 | `answer` | `from, to, sid, sdp, ts`         | guest, in reply to `offer`                 |
-| `link`   | `from, to, sid, ts`              | host, in reply to a `hello` with `relay`   |
+| `link`   | `from, to, sid, proof?, ts`      | host, in reply to a `hello` with `relay`   |
 | `data`   | `from, to, sid, n, part, parts, body, ts` | both, see "Without a direct connection" |
 
 ICE is non-trickle: wait until candidate gathering completes, or 250 ms after the first `srflx` candidate (at most 3 s), then send the full SDP. The host sends the same offer again when a `hello` still comes 2.5 s later and there was no answer; the guest then sends the same answer again.
@@ -56,8 +64,20 @@ From 0.8.0. A guest that got an offer but has no open channel 4.5 s later adds `
 | `pong`    | host→guest   | `id, t0, t1` (host clock)                                                |
 | `action`  | guest→host   | an `Action`. The host checks permissions before applying it              |
 | `profile` | guest→host   | the guest changed `name` or `platform`                                   |
+| `link`    | host→guest   | `secret`: the jam has a new link (see below). Empty: only the host has it |
 | `error`   | host→guest   | `message` (for example `not-allowed`)                                    |
 | `bye`     | both         | `reason`: `kicked`, `ended` or `left`                                    |
+
+Everything from another member is made again field by field before it is used (`clean.ts`): known fields only, texts cut off, numbers
+that are numbers, song ids of `[A-Za-z0-9_-]`, and covers only from the servers of YouTube and Spotify over https. A message of more
+than 1 000 000 characters is dropped.
+
+### After a kick
+
+Who was removed still knows the link. So from 0.8.1 the host makes a new one (another secret, topic and key). The old room stays for the
+members that are in the jam at that moment, by id and key, and answers nobody else. It closes when none of them has been in the jam for
+135 s. The host tells the others the new secret with `link`, but not over the relays: there the one who was removed can still read along
+with the old key, so those members get an empty one.
 
 ## 4. Synchronisation
 
@@ -75,6 +95,6 @@ From 0.8.0. A guest that got an offer but has no open channel 4.5 s later adds `
 ## 5. Tracks and cross-platform matching
 
 - A `Track` carries `ids: { spotify?, ytmusic? }` and a stable `key`.
-- A client whose platform id is missing searches for the track and sends `action: resolve {trackKey, platform, id|null}`. Anyone may do this. `null` adds the platform to `notFound`.
+- A client whose platform id is missing searches for the track and sends `action: resolve {trackKey, platform, id|null}`. `null` adds the platform to `notFound`. A match never replaces an id that is there. From 0.8.1 the host takes it only from itself, from a member that may `skip`, and from the resolver of that platform. Whoever else finds one keeps it for its own player.
 - **One resolver per platform.** The host does the lookups if it is on that platform. Otherwise the member on it with the earliest `joinedAt` does them (ties go to the lowest id). The resolver matches the current track and the whole queue ahead of time, one lookup at a time, about 1 s apart. Other members on that platform step in only when the current or next track is still unmatched after 5 s. A failed lookup is retried after 5 s, 10 s, 20 s and so on, at most 60 s apart.
 - Matching: first ISRC (Spotify only). After that, a score from normalised title, artist and duration (±3 s). The threshold is 0.7 (see [match.ts](../packages/core/src/match.ts)).

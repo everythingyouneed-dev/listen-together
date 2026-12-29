@@ -5,8 +5,11 @@
  * (kind 25050, relays do not store them) tagged with the room topic, and their
  * content is AES-GCM encrypted with the room key, so relays only see noise.
  * Several relays are used at once; duplicates are dropped by event id.
+ *
+ * Everybody in the jam has the room key, so that says nothing about who of them sent a message. The signature does: the
+ * key goes along with every message, and the room keeps track of whose it is.
  */
-import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure';
 import { decrypt, encrypt, type RoomKeys } from './link';
 
 export const SIGNAL_KIND = 25050;
@@ -28,10 +31,10 @@ export type SignalMessage =
   /** relay: no direct connection is possible, so everything goes over the relays. */
   | { type: 'hello'; from: string; relay?: boolean; ts: number }
   /** The host agrees to that. */
-  | { type: 'link'; from: string; to: string; sid: string; ts: number }
+  | { type: 'link'; from: string; to: string; sid: string; /** See HostKey. */ proof?: string; ts: number }
   /** A piece of what otherwise goes over the direct connection. */
   | { type: 'data'; from: string; to: string; sid: string; n: number; part: number; parts: number; body: string; ts: number }
-  | { type: 'offer'; from: string; to: string; sid: string; sdp: string; ts: number }
+  | { type: 'offer'; from: string; to: string; sid: string; sdp: string; proof?: string; ts: number }
   | { type: 'answer'; from: string; to: string; sid: string; sdp: string; ts: number };
 
 type Unsent<T> = T extends unknown ? Omit<T, 'from' | 'ts'> : never;
@@ -40,7 +43,10 @@ export interface SignalingOptions {
   keys: RoomKeys;
   peerId: string;
   relays?: string[];
-  onMessage: (msg: SignalMessage) => void;
+  /** The key to sign with. A new one when there is none. */
+  sk?: Uint8Array;
+  /** key: who signed it. */
+  onMessage: (msg: SignalMessage, key: string) => void;
   onStatus?: (connectedRelays: number) => void;
 }
 
@@ -52,9 +58,17 @@ interface RelayConn {
   heard: number;
 }
 
+function signed(event: Event): boolean {
+  try {
+    return verifyEvent(event);
+  } catch {
+    return false;
+  }
+}
+
 export class NostrSignaling {
-  private sk = generateSecretKey();
-  private pk = getPublicKey(this.sk);
+  private sk: Uint8Array;
+  private pk: string;
   private conns: RelayConn[];
   private seen = new Set<string>();
   private subId = Math.random().toString(36).slice(2, 10);
@@ -62,6 +76,8 @@ export class NostrSignaling {
   private alive?: ReturnType<typeof setInterval>;
 
   constructor(private opts: SignalingOptions) {
+    this.sk = opts.sk ?? generateSecretKey();
+    this.pk = getPublicKey(this.sk);
     this.conns = (opts.relays ?? DEFAULT_RELAYS).map((url) => ({ url, ws: null, retry: 0, heard: 0 }));
   }
 
@@ -186,16 +202,18 @@ export class NostrSignaling {
       return;
     }
     if (!Array.isArray(data) || data[0] !== 'EVENT') return;
-    const event = data[2] as { id?: string; pubkey?: string; kind?: number; content?: string };
+    const event = data[2] as Event;
     if (!event?.id || event.kind !== SIGNAL_KIND || event.pubkey === this.pk || typeof event.content !== 'string') return;
     if (this.seen.has(event.id)) return;
+    // A relay could say that a message is of somebody else.
+    if (!signed(event)) return;
     this.seen.add(event.id);
     if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-1000));
-    // Decryption with the room key authenticates the message (AES-GCM).
+    // Decryption with the room key shows that it comes from somebody with the link (AES-GCM).
     const msg = await decrypt<SignalMessage>(this.opts.keys.key, event.content);
     if (!msg || typeof msg.from !== 'string' || msg.from === this.opts.peerId) return;
     if (Math.abs(Date.now() - msg.ts) > MAX_AGE_MS) return;
     if ('to' in msg && msg.to !== this.opts.peerId) return;
-    this.opts.onMessage(msg);
+    this.opts.onMessage(msg, event.pubkey);
   }
 }

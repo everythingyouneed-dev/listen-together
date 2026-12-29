@@ -95,12 +95,23 @@ function setTrack(s: JamState, track: Track | null, now: number, playing = true)
 
 function mergeTrackId(t: Track, key: string, platform: Platform, id: string | null) {
   if (t.key !== key) return;
+  if (t.ids[platform]) return; // a match only fills a gap, it never puts another song in its place
   if (id) {
     t.ids[platform] = id;
     t.notFound = t.notFound?.filter((p) => p !== platform);
-  } else if (!t.ids[platform]) {
+  } else {
     t.notFound = Array.from(new Set([...(t.notFound ?? []), platform]));
   }
+}
+
+/**
+ * One member per platform looks songs up for the whole jam: the host if it is on that platform, otherwise whoever has been in
+ * the jam longest.
+ */
+export function resolverOf(state: JamState, platform: Platform): string | undefined {
+  const on = state.members.filter((m) => m.platform === platform);
+  if (!on.length) return undefined;
+  return (on.find((m) => m.role === 'host') ?? on.reduce((a, b) => (b.joinedAt < a.joinedAt || (b.joinedAt === a.joinedAt && b.id < a.id) ? b : a))).id;
 }
 
 /** Validates and applies an action. Pure: returns a new state object. */
@@ -217,7 +228,9 @@ export function applyAction(state: JamState, actorId: string, action: Action, no
       break;
     }
     case 'resolve': {
-      // Anyone may contribute a cross-platform match.
+      // A wrong match plays another song for everybody on that platform. So only from whoever may pick the songs anyway, or
+      // from the one member that looks them up for that platform.
+      if (actor.role !== 'host' && !need('skip') && resolverOf(s, action.platform) !== actorId) return { state };
       const all = [p.track, ...s.queue.map((q) => q.track), ...s.history].filter(Boolean) as Track[];
       for (const t of all) mergeTrackId(t, action.trackKey, action.platform, action.id);
       break;

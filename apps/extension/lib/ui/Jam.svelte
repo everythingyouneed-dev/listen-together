@@ -208,6 +208,7 @@
       <button class="primary" onclick={copy}>{copied ? t('copied') : t('copy')}</button>
       <button onclick={() => (showQr = !showQr)}>{t('qr')}</button>
     </div>
+    {#if view.newLink}<p class="small muted" style="margin:0">{t('newLink')}</p>{/if}
     {#if showQr && qrSvg}
       <div style="background:white;border-radius:10px;padding:8px;width:196px;margin:0 auto">{@html qrSvg}</div>
     {/if}

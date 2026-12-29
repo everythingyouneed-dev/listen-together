@@ -65,17 +65,21 @@ public class LtNativePlugin extends Plugin {
     private static final Map<String, String> HOME = Map.of("yt", "https://music.youtube.com/");
     private static final Set<String> ORIGINS = Set.of("https://music.youtube.com");
     private static final String SPOTIFY_PACKAGE = "com.spotify.music";
-    /** Sites that may load inside a player (logins included). Anything else opens in the browser. */
-    private static final Pattern PLAYER_HOSTS = Pattern.compile(
-        "(^|\\.)(youtube\\.com|google\\.[a-z.]+|gstatic\\.com)$"
-    );
+    /** The country domains of Google. The same list is in apps/desktop/src/hosts.ts: change them together, a test compares them. */
+    private static final String GOOGLE_DOMAINS =
+        "com ad ae al am as at az ba be bf bg bi bj bs bt by ca cat cd cg ch ci cl cm cn cv cz de dj dk dm dz ee es fi fm fr ge gg gl gm gr gy hn hr ht hu ie im iq is it je jo kg ki kz la li lk lt lu lv md me mg mk mn mu mv mw ne nl no nr nu pl pn ps pt ro rs ru rw sc se sh si sk sm sn so sr st td tg tl tm tn to tt vu ws "
+        + "co.ao co.bw co.ck co.cr co.id co.il co.in co.jp co.ke co.kr co.ls co.ma co.mz co.nz co.th co.tz co.ug co.uk co.uz co.ve co.vi co.za co.zm co.zw "
+        + "com.af com.ag com.ar com.au com.bd com.bh com.bn com.bo com.br com.bz com.co com.cu com.cy com.do com.ec com.eg com.et com.fj com.gh com.gi com.gt com.hk com.jm com.kh com.kw com.lb com.ly com.mm com.mt com.mx com.my com.na com.ng com.ni com.np com.om com.pa com.pe com.pg com.ph com.pk com.pr com.py com.qa com.sa com.sb com.sg com.sl com.sv com.tj com.tr com.tw com.ua com.uy com.vc com.vn";
+    private static final String GOOGLE = "google\\.(" + GOOGLE_DOMAINS.replace(".", "\\.").replace(" ", "|") + ")$";
+    /** Sites that may load inside a player (logins included). Anything else opens in the browser: there is no address bar here. */
+    private static final Pattern PLAYER_HOSTS = Pattern.compile("(^|\\.)(youtube\\.com$|gstatic\\.com$|" + GOOGLE + ")");
 
     /**
      * Google's sign-in. It refuses a WebView that claims to be desktop Chrome
      * ("This browser or app may not be secure"), so on these pages the player
      * is what it is: an Android WebView, with its own user agent and client hints.
      */
-    private static final Pattern LOGIN_HOSTS = Pattern.compile("^accounts\\.google\\.[a-z.]+$");
+    private static final Pattern LOGIN_HOSTS = Pattern.compile("^accounts\\." + GOOGLE);
 
     private final Map<String, PlayerWebView> players = new LinkedHashMap<>();
     /** Players that show Google's sign-in right now (with the WebView's own identity). */
@@ -225,8 +229,7 @@ public class LtNativePlugin extends Plugin {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 Uri uri = req.getUrl();
-                String scheme = uri.getScheme();
-                if (("https".equals(scheme) || "http".equals(scheme)) && allowed(uri.toString())) {
+                if (allowed(uri.toString())) {
                     // Into or out of Google's sign-in: switch identity, then load it again with that one.
                     if (req.isForMainFrame() && setIdentity(v, isLogin(uri.toString()))) {
                         v.loadUrl(uri.toString());
@@ -234,7 +237,8 @@ public class LtNativePlugin extends Plugin {
                     }
                     return false;
                 }
-                openExternal(uri);
+                // An advertisement in a frame does not get to open other apps by itself.
+                if (req.isForMainFrame() || req.hasGesture()) openExternal(uri);
                 return true;
             }
 
@@ -277,8 +281,9 @@ public class LtNativePlugin extends Plugin {
     }
 
     private static boolean allowed(String url) {
-        String host = Uri.parse(url).getHost();
-        return host != null && PLAYER_HOSTS.matcher(host).find();
+        Uri u = Uri.parse(url);
+        String host = u.getHost();
+        return host != null && "https".equals(u.getScheme()) && PLAYER_HOSTS.matcher(host).find();
     }
 
     private static boolean isLogin(String url) {
@@ -312,7 +317,12 @@ public class LtNativePlugin extends Plugin {
             Intent i = "intent".equals(uri.getScheme())
                 ? Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
                 : new Intent(Intent.ACTION_VIEW, uri);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // What a page asks for can only open what every web page can open, and gets no rights of this app along.
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.setComponent(null);
+            i.setSelector(null);
+            i.setClipData(null);
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getActivity().startActivity(i);
         } catch (Exception ignored) {
             // no app for it
